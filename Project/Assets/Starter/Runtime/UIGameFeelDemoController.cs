@@ -147,6 +147,9 @@ namespace PuzzleKit.Starter
         public string CurrentLocale => _localizationService != null ? _localizationService.CurrentLocale : "en";
         public bool IsPopupOpen => _popupOverlayRoot != null && _popupOverlayRoot.activeSelf;
 
+        private CurrencyFlyAnimation _currencyFly;
+        private CurrencyScatterAnimation _currencyScatter;
+
         private void Awake()
         {
             _cts = new CancellationTokenSource();
@@ -463,7 +466,7 @@ namespace PuzzleKit.Starter
 
         private void WireButtonJuice()
         {
-            UIButtonJuice[] buttons = FindObjectsByType<UIButtonJuice>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+            UIButtonJuice[] buttons = FindObjectsByType<UIButtonJuice>(FindObjectsInactive.Include);
             AudioClip defaultClick = _audioConfig != null ? _audioConfig.DefaultButtonClickClip : null;
             for (int i = 0; i < buttons.Length; i++)
             {
@@ -524,6 +527,7 @@ namespace PuzzleKit.Starter
                         _economyService.Grant(CoinId, 100, "daily_checkin");
                         RollCoinDisplay(before, _economyService.GetBalance(CoinId));
                         PunchRect(_coinPill);
+                        PlayScatterBurst(CasualPalette.SunnyGold);
                     }));
             }
 
@@ -544,6 +548,7 @@ namespace PuzzleKit.Starter
                         RollGemDisplay(beforeGems, _economyService.GetBalance(GemId));
                         PunchRect(_coinPill);
                         PunchRect(_gemPill);
+                        PlayScatterBurst(CasualPalette.AmethystGem);
                     }));
             }
 
@@ -938,6 +943,32 @@ namespace PuzzleKit.Starter
             }
         }
 
+        private void EnsureCurrencyAnimations()
+        {
+            if (_currencyFly == null)
+            {
+                _currencyFly = gameObject.AddComponent<CurrencyFlyAnimation>();
+                _currencyFly.CoinSprite = _roundedPillSprite;
+                _currencyFly.CoinSize = new Vector2(44f, 44f);
+                _currencyFly.SetAudioService(_audioService);
+            }
+
+            if (_currencyScatter == null)
+            {
+                _currencyScatter = gameObject.AddComponent<CurrencyScatterAnimation>();
+                _currencyScatter.CoinSprite = _roundedPillSprite;
+                _currencyScatter.CoinSize = new Vector2(44f, 44f);
+                _currencyScatter.SetAudioService(_audioService);
+            }
+        }
+
+        private void PlayScatterBurst(Color tokenColor)
+        {
+            EnsureCurrencyAnimations();
+            _currencyScatter.CoinTint = tokenColor;
+            _currencyScatter.PlayFromScreenCenter();
+        }
+
         private void SpawnFlyingTokens(
             RectTransform sourceRect,
             RectTransform targetRect,
@@ -945,75 +976,42 @@ namespace PuzzleKit.Starter
             int count,
             Action onArrived)
         {
-            if (_flyFxContainer == null || sourceRect == null || targetRect == null)
+            if (sourceRect == null || targetRect == null)
             {
                 onArrived?.Invoke();
                 return;
             }
 
-            Vector2 startLocal = WorldToLocalInContainer(sourceRect.position);
-            Vector2 endLocal = WorldToLocalInContainer(targetRect.position);
-            bool notified = false;
-
-            for (int i = 0; i < count; i++)
-            {
-                int index = i;
-                var tokenGo = new GameObject($"FlyToken_{i}", typeof(RectTransform), typeof(UnityEngine.UI.Image));
-                tokenGo.transform.SetParent(_flyFxContainer, false);
-
-                RectTransform rt = (RectTransform)tokenGo.transform;
-                rt.sizeDelta = new Vector2(44f, 44f);
-                rt.anchoredPosition = startLocal;
-
-                UnityEngine.UI.Image img = tokenGo.GetComponent<UnityEngine.UI.Image>();
-                img.sprite = _roundedPillSprite;
-                img.color = tokenColor;
-                img.raycastTarget = false;
-
-                float spreadX = (index - (count - 1) * 0.5f) * 58f;
-                float spreadY = (index % 2 == 0 ? 1f : -1f) * 42f;
-                Vector2 controlPoint = (startLocal + endLocal) * 0.5f + new Vector2(spreadX, 160f + spreadY);
-                float delay = index * 0.045f;
-                float duration = _runtimePreset.CoinFlyDuration;
-
-                Tween.Custom(
-                    0f,
-                    1f,
-                    duration,
-                    t =>
-                    {
-                        if (rt == null)
-                        {
-                            return;
-                        }
-
-                        float inv = 1f - t;
-                        rt.anchoredPosition = (inv * inv * startLocal) + (2f * inv * t * controlPoint) + (t * t * endLocal);
-                        float scale = Mathf.Lerp(1.15f, 0.72f, t);
-                        rt.localScale = new Vector3(scale, scale, 1f);
-                    },
-                    Ease.InOutQuad,
-                    startDelay: delay,
-                    useUnscaledTime: true).OnComplete(() =>
-                {
-                    if (!notified)
-                    {
-                        notified = true;
-                        onArrived?.Invoke();
-                    }
-
-                    if (tokenGo != null)
-                    {
-                        Destroy(tokenGo);
-                    }
-                });
-            }
+            EnsureCurrencyAnimations();
+            _currencyFly.CoinTint = tokenColor;
+            _currencyFly.CoinCount = count;
+            PlayFlyWithCallbackAsync(sourceRect, targetRect, onArrived).Forget();
         }
 
-        private Vector2 WorldToLocalInContainer(Vector3 worldPos)
+        private async UniTaskVoid PlayFlyWithCallbackAsync(RectTransform sourceRect, RectTransform targetRect, Action onArrived)
         {
-            Vector3 local = _flyFxContainer.InverseTransformPoint(worldPos);
-            return new Vector2(local.x, local.y);
+            bool notified = false;
+            void HandleArrived()
+            {
+                if (notified)
+                {
+                    return;
+                }
+
+                notified = true;
+                onArrived?.Invoke();
+            }
+
+            _currencyFly.OnCoinArrived += HandleArrived;
+            try
+            {
+                await _currencyFly.PlayAsync(sourceRect.position, targetRect, isScreenPos: false, sourceTransform: sourceRect, externalCt: _cts.Token);
+                HandleArrived();
+            }
+            finally
+            {
+                _currencyFly.OnCoinArrived -= HandleArrived;
+            }
         }
 
         private async UniTaskVoid PurchaseGemsAsync(CancellationToken ct)
@@ -1136,7 +1134,7 @@ namespace PuzzleKit.Starter
             }
 
             _popupOverlayRoot.SetActive(true);
-            UIGameFeelPlayer.PlayPopupShow(_popupCardRect, _popupBackdropCanvasGroup, _runtimePreset);
+            _ = UIGameFeelPlayer.PlayPopupShow(_popupCardRect, _popupBackdropCanvasGroup, _runtimePreset);
 
             _activePopupTcs = new UniTaskCompletionSource<bool>();
             _activePopupBackToken?.Dispose();
@@ -1167,7 +1165,7 @@ namespace PuzzleKit.Starter
             }
 
             _isPopupAnimating = true;
-            UIGameFeelPlayer.PlayPopupHide(_popupCardRect, _popupBackdropCanvasGroup, _runtimePreset);
+            _ = UIGameFeelPlayer.PlayPopupHide(_popupCardRect, _popupBackdropCanvasGroup, _runtimePreset);
             await UniTask.Delay(
                 TimeSpan.FromSeconds(_runtimePreset.PopupHideDuration + 0.02f),
                 DelayType.UnscaledDeltaTime,
@@ -1204,7 +1202,7 @@ namespace PuzzleKit.Starter
             if (_toastRect != null)
             {
                 _toastRect.localScale = Vector3.one * 0.92f;
-                Tween.Scale(_toastRect, Vector3.one, 0.16f, Ease.OutBack, useUnscaledTime: true);
+                _ = Tween.Scale(_toastRect, Vector3.one, 0.16f, Ease.OutBack, useUnscaledTime: true);
             }
 
             _toastTween = Tween.Alpha(_toastCanvasGroup, 1f, 0.14f, Ease.OutQuad, useUnscaledTime: true);
