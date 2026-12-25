@@ -5,6 +5,7 @@
 ## Status
 - **Current State:** 100% of non-UI-Layout template complete and verified on Unity `6000.7.0f1` (UI Layout excluded per request).
 - **Verification:** `unity recompile` clean (`0 errors`, `0 warnings`), **53/53 NUnit tests passing** (`43/43` EditMode + `10/10` PlayMode including real Demo2D & Demo3D integration tests), `SetupDependencyValidator.ValidateProject()` = `0 issues`, `Mobile_RPAsset` configured with both Universal 3D (`[0]`) and 2D (`[1]`) renderers (HDR off, SRP Batcher on, vSync off), all 6 Demo2D & Demo3D levels verified solvable, **0 comments** across **196 `.cs` files**, **0 Core boundary violations**.
+- **Published UPM (`v0.1.0`):** Published to `https://github.com/duktofn/unity-puzzle-template.git` (`v0.1.0` + per-package tags `com.puzzlekit.{core,game-editor,adapters.levelplay,adapters.unityiap}@0.1.0`; `com.puzzlekit.adapters.firebase` remains unpublished until compiled against Firebase SDK).
 - **Engine & Packages:** Unity `6000.7.0f1`, URP `17.7.0`, Input System `6.7.0`, uGUI `2.7.0`, UniTask `2.5.12`, VContainer `1.20.0`, PrimeTween `1.5.3`, Unity IAP `5.6.2`, LevelPlay `9.7.1`, EDM4U `2.1.1`, plus 5 local `com.puzzlekit.*` UPM packages (`testables: ["com.puzzlekit.core"]`).
 
 ## Key Documentation
