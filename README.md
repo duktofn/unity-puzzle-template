@@ -140,5 +140,4 @@ Trên thanh menu Unity:
 ## 5. Tài liệu kỹ thuật chi tiết (cho lập trình viên khi làm gameplay mới)
 - [Checklist tạo game mới Zero-Core-Edit](docs/NEW_GAME_CHECKLIST.md)
 - [Đặc tả kiến trúc PuzzleKit](docs/TEMPLATE_SPEC.md)
-- [Mục lục toàn bộ mã nguồn](codebase.md)
 - 2 bản mẫu tham khảo độc lập (không sửa Core): `Project/Assets/Demo2D` (2D Lights-Out + Solver) và `Project/Assets/Demo3D` (3D Stack-Sort + Solver).
