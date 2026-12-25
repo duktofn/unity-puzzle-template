@@ -1,32 +1,28 @@
-# PuzzleKit — Bộ Template Làm Game Puzzle Mobile cho Unity 6.7 LTS
+# PuzzleKit
 
-Bộ khung tái sử dụng cho game puzzle mobile (iOS & Android, dọc `1080x2340`, hỗ trợ cả 2D và 3D URP).
-**Nguyên tắc vàng:** Bạn **không cần sửa bất kỳ dòng code nào trong gói Core** — chỉ việc cài gói, chỉnh số liệu trong giao diện Game Editor, thay hình/âm thanh và viết phần gameplay riêng của game bạn.
+[Đọc bản tiếng Việt ở đây](README_VN.md)
 
----
+A mobile puzzle game template for Unity 6.7 LTS. It targets iOS and Android in portrait (`1080x2340`) and works with both 2D and 3D URP.
 
-## 1. Trong kho này có những gói UPM nào?
+The idea is simple: you never edit the Core package. You install it, tune your numbers in the Game Editor, swap in your art and audio, and write only the gameplay that makes your game yours.
 
-| Gói (Package) | Dùng để làm gì? (Dễ hiểu) | Bắt buộc? |
+## Packages
+
+| Package | What it does | Needed? |
 |---|---|---|
-| `com.duktofn.puzzlekit-core` | **Trái tim của game:** Lưu game chống mất dữ liệu, Tiền (Coin/Gem), Túi đồ/Booster, Điểm danh Daily/Weekly chống chỉnh đồng hồ máy, Event/Deal đếm ngược, Âm thanh, Rung, Đa ngôn ngữ (EN/VI), Popup theo thứ tự ưu tiên, Hiệu ứng UI nảy/bay tiền, Load level online từ CDN, Analytics, Menu Debug QA. | **Bắt buộc** |
-| `com.duktofn.puzzlekit-game-editor` | **Cửa sổ công cụ trong Unity** (`Window > PuzzleKit > Game Editor`) để bạn thêm/sửa/xóa level, chỉnh giá Shop, chỉnh thưởng Daily/Weekly, chỉnh tần suất quảng cáo, sửa chữ EN/VI, bấm **Playtest** 1 click, kiểm tra level có giải được không, và xuất file đẩy lên CDN — **không cần mở code**. | **Nên cài** |
-| `com.duktofn.puzzlekit-adapter-levelplay` | Cầu nối tới **Quảng cáo LevelPlay** (Rewarded, Interstitial, Banner + hỏi quyền riêng tư ATT/GDPR). | Khi bật Ads |
-| `com.duktofn.puzzlekit-adapter-unityiap` | Cầu nối tới **Nạp tiền trong game (Unity IAP v5)** cho Google Play & App Store (có nút Restore Purchases cho iOS). | Khi bật IAP |
-| `com.duktofn.puzzlekit-adapter-firebase` | Cầu nối gửi chỉ số người chơi lên **Firebase Analytics** và báo lỗi crash lên **Firebase Crashlytics**. | Khi dùng Firebase |
+| `com.duktofn.puzzlekit-core` | The foundation: safe saves, Coin/Gem currencies, inventory and boosters, Daily/Weekly rewards that resist clock cheating, timed events and deals, audio, haptics, EN/VI localization, a popup queue, UI animations, level updates from a CDN, analytics and a QA debug menu. | Yes |
+| `com.duktofn.puzzlekit-game-editor` | An editor window (`Window > PuzzleKit > Game Editor`) for managing levels, shop prices, rewards, ad frequency and translations, playtesting, checking solvability and exporting to your CDN, all without opening code. | Recommended |
+| `com.duktofn.puzzlekit-adapter-levelplay` | LevelPlay ads (Rewarded, Interstitial, Banner) and the ATT/GDPR consent prompts. | For ads |
+| `com.duktofn.puzzlekit-adapter-unityiap` | In-app purchases through Unity IAP v5 on Google Play and the App Store, including Restore Purchases on iOS. | For IAP |
+| `com.duktofn.puzzlekit-adapter-firebase` | Sends events to Firebase Analytics and crashes to Crashlytics. | For Firebase |
 
----
+## Installation
 
-## 2. Cách cài đặt vào một dự án Unity mới (Từng bước cho người không hay code)
+You’ll need Unity `6000.7.0f1` with a URP template (2D or 3D), and Git installed so Unity can fetch packages from GitHub.
 
-### Yêu cầu trước khi cài
-- **Unity `6000.7.0f1`** (Unity 6.7 LTS), template **URP** (2D hoặc 3D đều được).
-- Máy đã cài **Git** (để Unity tự tải gói từ GitHub).
+### 1. Edit `manifest.json`
 
-### Bước 1: Mở file `manifest.json` của dự án game mới
-1. Vào thư mục dự án Unity mới của bạn → mở thư mục **`Packages`**.
-2. Mở file **`manifest.json`** bằng Notepad / VS Code.
-3. Thêm đoạn `scopedRegistries` (cho PrimeTween) và các dòng gói cần dùng vào mục `dependencies`:
+Open `Packages/manifest.json` in your new project. Add the `scopedRegistries` block (PrimeTween needs it) and the packages you want under `dependencies`:
 
 ```json
 {
@@ -51,93 +47,93 @@ Bộ khung tái sử dụng cho game puzzle mobile (iOS & Android, dọc `1080x2
 }
 ```
 
-> **Mẹo:**
-> - Nếu game bạn chưa cần Quảng cáo / IAP / Firebase thì có thể bỏ 3 dòng `adapters.*` tương ứng — dự án vẫn chạy bình thường bằng chế độ giả lập (Fake) trong Editor.
-> - Lưu file `manifest.json` lại rồi quay vào cửa sổ Unity Editor để Unity tự tải về (nếu hiện hộp thoại cảnh báo *"Importing a scoped registry"* hoặc *"Unofficial Unity Source"*, cứ bấm **OK / Close**).
+Don’t need ads, IAP or Firebase yet? Leave those adapter lines out. The project still runs, using fake services in the Editor.
 
-### Bước 2: Cài SDK gốc của bên thứ 3 (chỉ cần làm nếu bạn dùng gói Adapter tương ứng)
-- **Quảng cáo LevelPlay:** Mở **Window > Package Manager** → chọn **Unity Registry** → tìm **`Ads Mediation`** (`com.unity.services.levelplay`, từ bản `9.5.0` trở lên) → bấm **Install**.
-- **Nạp tiền Unity IAP:** Trong **Unity Registry** → tìm **`In-App Purchasing`** (`com.unity.purchasing`, bản `5.x`) → bấm **Install**.
-- **Firebase Analytics & Crashlytics:**
-  1. Tải 4 file `.tgz` chính thức từ [Google Packages for Unity Archive](https://developers.google.com/unity/archive) (hoặc [Firebase Unity SDK Releases](https://github.com/firebase/firebase-unity-sdk/releases)), cùng 1 phiên bản (ví dụ `14.3.0`):
-     - `com.google.external-dependency-manager` *(bỏ qua nếu đã cài LevelPlay)*
+Save the file and go back to Unity. If it warns you about a scoped registry or an unofficial source, just close the dialog.
+
+### 2. Install third-party SDKs
+
+Only do this for the adapters you added.
+
+- **LevelPlay:** in Package Manager, under Unity Registry, install `Ads Mediation` (`com.unity.services.levelplay`, `9.5.0` or newer).
+- **Unity IAP:** in Unity Registry, install `In-App Purchasing` (`com.unity.purchasing`, `5.x`).
+- **Firebase:**
+  1. Download these from the [Google Unity package archive](https://developers.google.com/unity/archive) or the [Firebase Unity SDK releases](https://github.com/firebase/firebase-unity-sdk/releases), using matching Firebase versions (for example `14.3.0`):
+     - `com.google.external-dependency-manager` (skip if LevelPlay already installed it)
      - `com.google.firebase.app-14.3.0.tgz`
      - `com.google.firebase.analytics-14.3.0.tgz`
      - `com.google.firebase.crashlytics-14.3.0.tgz`
-  2. Trong Unity mở **Window > Package Manager** → bấm dấu **`+`** góc trên trái → chọn **Add package from tarball...** và chọn lần lượt theo đúng thứ tự trên.
-  3. Tải file `google-services.json` (Android) và `GoogleService-Info.plist` (iOS) từ Firebase Console rồi kéo thả vào thư mục `Assets/`.
-  4. Gói `com.duktofn.puzzlekit-adapter-firebase` sẽ **tự động nhận diện và kích hoạt** (không cần sửa code).
+  2. In Package Manager, choose **+ > Add package from tarball** and add them in that order.
+  3. Drop `google-services.json` (Android) and `GoogleService-Info.plist` (iOS) from the Firebase Console into `Assets/`.
 
-### Bước 3: Kiểm tra cài đặt có bị thiếu gì không
-1. Trên thanh menu Unity, bấm **Window > PuzzleKit > Setup & Dependency Validator**.
-2. Bấm **Re-Validate**.
-3. Nếu hiện **`0 errors`** là bạn đã cài chuẩn 100%!
-4. Bấm thêm **Tools > PuzzleKit > Apply Mobile URP Defaults** để tự cấu hình đồ họa nhẹ tối ưu cho mobile (tắt HDR, bật SRP Batcher).
+The Firebase adapter picks the SDK up automatically.
 
----
+### 3. Check your setup
 
-## 3. Cách trải nghiệm ngay Scene UI Demo (Test Game Feel)
+Open **Window > PuzzleKit > Setup & Dependency Validator** and click **Re-Validate**. `0 errors` means you’re good.
 
-Trong dự án mẫu (`Project/` của repo này) đã dựng sẵn 1 scene UI phong cách puzzle casual hoàn chỉnh để bạn bấm thử mọi hiệu ứng:
+Then run **Tools > PuzzleKit > Apply Mobile URP Defaults** to get lightweight mobile graphics settings (HDR off, SRP Batcher on).
 
-1. Mở dự án tại thư mục **`Project/`** trong Unity `6000.7.0f1`.
-2. Mở scene **`Assets/Starter/Scenes/UIGameFeelDemo.unity`** *(nếu chưa thấy, bấm menu **Tools > PuzzleKit > Build UI Game Feel Demo Scene** để tự tạo lại trong 1 giây)*.
-3. Chuyển cửa sổ **Game View** sang tỉ lệ dọc điện thoại (ví dụ **`1080x2340`** hoặc **19.5:9 Portrait**).
-4. Bấm nút **Play (▶)** và trải nghiệm trực tiếp:
-   - **Tab Home:**
-     - Bấm nút **PLAY** màu xanh lá: cảm nhận nút lún + bật nảy, thanh tiến độ chạy mượt, **6 đồng vàng bay vút lên thanh HUD**, thanh Coin nảy lên và số tiền chạy tăng dần.
-     - Bấm **Popup Queue (x3)**: xem hệ thống hàng đợi mở lần lượt 3 popup (Special Deal → Daily Reward → Notice) theo đúng thứ tự ưu tiên, nền mờ dần và hộp thoại bật đàn hồi.
-     - Bấm **Error Shake**: xem hiệu ứng rung lắc báo lỗi / không đủ tiền.
-   - **Tab Shop:**
-     - Bấm đổi **10 Gems → 500 Coins** (đủ Gem thì bay tiền vàng; hết Gem thì thẻ tự rung báo lỗi).
-     - Bấm mua **Gem Pack** / **Remove Ads** / **Restore Purchases** (chạy giả lập IAP mượt mà ngay trong Editor).
-   - **Tab Settings:**
-     - Kéo thanh **Music / SFX**, bật/tắt **Haptics**.
-     - Bấm **Language (`< EN / VI >`)**: toàn bộ chữ trên màn hình đổi tức thì giữa Tiếng Anh và Tiếng Việt!
-   - **Phím `Esc`:** Đóng popup đang mở hoặc hiện popup xác nhận thoát (mô phỏng nút Back Android).
-   - **Phím `F1`** (hoặc giữ góc trên trái màn hình / chạm 3 ngón trên điện thoại): Mở **Menu Debug QA** để cộng tiền/Gem, tua thời gian ảo (`+1h`, `+1d`), xóa save, xem log Analytics và FPS/RAM.
+## Try the demo scene
 
----
+The sample project includes a casual-style UI scene where you can feel all the animations.
 
-## 4. Hướng dẫn sử dụng hàng ngày (Không cần viết code)
+1. Open the `Project/` folder in Unity.
+2. Open `Assets/Starter/Scenes/UIGameFeelDemo.unity`. If it’s missing, rebuild it with **Tools > PuzzleKit > Build UI Game Feel Demo Scene**.
+3. Set the Game View to a portrait phone ratio such as `1080x2340`, then press Play.
 
-### A. Chỉnh toàn bộ cấu hình game tại 1 chỗ duy nhất — **Game Editor**
-Mở **Window > PuzzleKit > Game Editor**:
-- **Tab `Levels`:**
-  - Chọn thư mục chứa level trong `Assets/` (ví dụ `Assets/Demo2D/Levels` hoặc `Assets/Demo3D/Levels`).
-  - Thêm mới, nhân bản, đổi thứ tự lên/xuống, gắn độ khó, chỉnh trực tiếp bàn chơi trên giao diện.
-  - Bấm **Validate** để kiểm tra dữ liệu level có lỗi không.
-  - Bấm **Check Solvable** hoặc **Batch Solve All** để bot tự chạy kiểm tra xem level có giải được không và cần tối thiểu bao nhiêu nước đi.
-  - Bấm **Playtest Level** để vào chơi thử ngay level đang chọn.
-  - Bấm **Publish CDN Bundle** để xuất gọn 1 thư mục (`levels_manifest.json`, `remote_config.json`, `levels/*.json`) — chỉ việc tải thư mục đó lên Cloudflare R2 / AWS S3 / GitHub Pages là người chơi tự nhận level mới mà **không cần update app lên Store**.
-- **Các Tab Config (`Economy & Shop`, `Rewards`, `Events & Deals`, `Ads & IAP`, `Localization`, `Remote Config`):**
-  - Chỉnh trực tiếp mọi thông số trên Inspector ngay trong cửa sổ Game Editor:
-    - **Economy & Shop:** Tên/số dư ban đầu của Coin/Gem, các gói đổi `Gem → Coin`.
-    - **Rewards:** Bật/tắt độc lập **Daily Reward** và **Weekly Reward** (kèm bật/tắt cơ chế cứu chuỗi Streak Recovery).
-    - **Events & Deals:** Đặt lịch khuyến mãi theo ngày giờ UTC cố định hoặc đếm ngược cá nhân (ví dụ mở bán 24h sau khi qua Level 5).
-    - **Ads & IAP:** Đặt `minLevel` bắt đầu hiện quảng cáo xen kẽ, thời gian giãn cách (`firstAdDelay`, `cooldownBetweenInterstitials`, `cooldownAfterRewarded`), chọn chế độ **Remove Ads** (`DisableForcedAdsOnly` hoặc `AdFreeWithRewardCaps` có giới hạn ngày), điền Product ID của Store.
-    - **Localization:** Chỉnh bảng dịch EN/VI (`Assets/Starter/Localization/starter_localization.csv` — mở bằng Excel/Google Sheets sửa cực nhanh).
-    - **Remote Config:** Sửa đè giá tiền tệ, tần suất quảng cáo, bật/tắt Event từ xa rồi Publish chung với CDN.
+Things to try:
 
-### B. Đổi giao diện & độ "sướng tay" (Game Feel) mà không sửa code
-Mở thư mục **`Assets/Starter/Configs/`** trong cửa sổ Project:
-- **`UIGameFeelPreset.asset`:** Chỉnh độ lún của nút bấm, độ đàn hồi của popup, tốc độ chạy số tiền, độ rung khi báo lỗi.
-- **`UIThemeConfig.asset`:** Đổi bảng màu chủ đạo, font TextMeshPro, hình nền nút/khung.
-- **`PopupPriorityConfig.asset`:** Kéo thả thứ tự ưu tiên các popup tự hiện khi người chơi về màn hình Home.
-- **`AudioConfig.asset`:** Kéo nhạc nền, âm thanh bấm nút và `PuzzleKitAudioMixer.mixer` vào đây. *(Mẹo: mở cửa sổ Audio Mixer trong Unity, chuột phải vào Volume của 3 nhóm `Master`, `Music`, `SFX` → chọn **Expose to script** và đặt tên đúng `MasterVolume`, `MusicVolume`, `SfxVolume`.)*
+- **Home:** press **PLAY** to see the button squash, the progress bar fill and six coins fly to the HUD. **Popup Queue (x3)** opens Special Deal, Daily Reward and Notice in priority order. **Error Shake** shows the “not enough coins” feedback.
+- **Shop:** trade 10 Gems for 500 Coins (the card shakes if you’re short), or try the Gem Pack, Remove Ads and Restore Purchases buttons. Purchases are simulated in the Editor.
+- **Settings:** adjust Music and SFX, toggle haptics, and switch between English and Vietnamese on the fly.
 
-### C. Tạo bản Build Android & iOS chuẩn Store
-Trên thanh menu Unity:
-- **Build test nội bộ (có sẵn Menu Debug `F1`):**
-  - `Tools > PuzzleKit > Build > Android Dev (.apk)`
-  - `Tools > PuzzleKit > Build > iOS Dev (Xcode)`
-- **Build phát hành lên Store (tự động xóa Menu Debug, tự tăng `versionCode`/`buildNumber`, và TỰ CHẶN nếu bạn lỡ quên gắn Ads/IAP thật):**
-  - `Tools > PuzzleKit > Build > Android Release (.aab)`
-  - `Tools > PuzzleKit > Build > iOS Release (Xcode)`
+Press `Esc` to close a popup or bring up the exit confirmation, like Android’s Back button. Press `F1` (on a phone, hold the top-left corner or tap with three fingers) for the debug menu: add currency, skip ahead in time, wipe the save, and view analytics logs and FPS/RAM.
 
----
+## Everyday use
 
-## 5. Tài liệu kỹ thuật chi tiết (cho lập trình viên khi làm gameplay mới)
-- [Checklist tạo game mới Zero-Core-Edit](docs/NEW_GAME_CHECKLIST.md)
-- [Đặc tả kiến trúc PuzzleKit](docs/TEMPLATE_SPEC.md)
-- 2 bản mẫu tham khảo độc lập (không sửa Core): `Project/Assets/Demo2D` (2D Lights-Out + Solver) và `Project/Assets/Demo3D` (3D Stack-Sort + Solver).
+### Game Editor
+
+Open **Window > PuzzleKit > Game Editor**.
+
+The **Levels** tab is where you pick a level folder (say `Assets/Demo2D/Levels`), then add, duplicate, reorder, tag difficulty and edit boards. From there you can:
+
+- **Validate** level data.
+- **Check Solvable** or **Batch Solve All** to have a bot confirm levels can be beaten and report the minimum moves.
+- **Playtest Level** to jump straight into the selected one.
+- **Publish CDN Bundle** to export `levels_manifest.json`, `remote_config.json` and `levels/*.json`. Upload the folder to Cloudflare R2, S3 or GitHub Pages, and players get new levels without a store update.
+
+The other tabs cover configuration:
+
+- **Economy & Shop:** currency names, starting balances and `Gem → Coin` bundles.
+- **Rewards:** turn Daily and Weekly rewards on or off separately, including streak recovery.
+- **Events & Deals:** fixed UTC schedules or personal countdowns (for example, a 24-hour offer after Level 5).
+- **Ads & IAP:** `minLevel`, `firstAdDelay`, `cooldownBetweenInterstitials`, `cooldownAfterRewarded`, store product IDs, and the Remove Ads mode (`DisableForcedAdsOnly` or `AdFreeWithRewardCaps`).
+- **Localization:** the EN/VI table lives in `Assets/Starter/Localization/starter_localization.csv`, which you can also edit in Excel or Google Sheets.
+- **Remote Config:** override currency prices, ad frequency and events remotely, published along with your levels.
+
+### Look and feel
+
+These assets are in `Assets/Starter/Configs/`:
+
+- `UIGameFeelPreset.asset`: button squash, popup bounce, counter speed, error shake.
+- `UIThemeConfig.asset`: colors, TextMeshPro font, button and frame art.
+- `PopupPriorityConfig.asset`: the order of popups on the Home screen.
+- `AudioConfig.asset`: music, click sounds and `PuzzleKitAudioMixer.mixer`.
+
+For the mixer, expose the volume of the `Master`, `Music` and `SFX` groups and name them exactly `MasterVolume`, `MusicVolume` and `SfxVolume`.
+
+### Builds
+
+Everything is under **Tools > PuzzleKit > Build**.
+
+- **Android Dev (.apk)** and **iOS Dev (Xcode)** are for internal testing and include the debug menu.
+- **Android Release (.aab)** and **iOS Release (Xcode)** are for the stores. They strip the debug menu, bump `versionCode`/`buildNumber`, and refuse to build if real Ads or IAP services are missing.
+
+## Further reading
+
+- [New game checklist](docs/NEW_GAME_CHECKLIST.md)
+- [Architecture spec](docs/TEMPLATE_SPEC.md)
+- [Codebase index](codebase.md)
+
+For working examples that don’t touch Core, see `Project/Assets/Demo2D` (2D Lights-Out with a solver) and `Project/Assets/Demo3D` (3D Stack-Sort with a solver).
