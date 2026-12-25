@@ -1,5 +1,11 @@
 Art/
 Anim/
+.agents/
+.agent/
+.gemini/
+.claude/
+.cursor/
+.codex/
 Project/Library/
 Project/Temp/
 Project/Obj/
@@ -37,4 +43,4 @@ crashlytics-build.properties
 .agents/
 .DS_Store
 Thumbs.db
-New Text Document.txt
+*/AGENTS.md
