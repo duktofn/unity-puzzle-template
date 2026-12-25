@@ -7,52 +7,52 @@
       "dependencies": {},
       "hash": "bb18bb4a2cf4ecd48514823b6a9b29a1574e9b72"
     },
-    "com.kyrylokuzyk.primetween": {
-      "version": "1.5.3",
-      "depth": 0,
-      "source": "registry",
-      "dependencies": {},
-      "url": "https://registry.npmjs.org"
-    },
-    "com.puzzlekit.adapters.firebase": {
-      "version": "file:../../Packages/com.puzzlekit.adapters.firebase",
+    "com.duktofn.puzzlekit-adapter-firebase": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-adapter-firebase",
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.puzzlekit.core": "0.1.0"
+        "com.duktofn.puzzlekit-core": "0.2.0"
       }
     },
-    "com.puzzlekit.adapters.levelplay": {
-      "version": "file:../../Packages/com.puzzlekit.adapters.levelplay",
+    "com.duktofn.puzzlekit-adapter-levelplay": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-adapter-levelplay",
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.puzzlekit.core": "0.1.0"
+        "com.duktofn.puzzlekit-core": "0.2.0"
       }
     },
-    "com.puzzlekit.adapters.unityiap": {
-      "version": "file:../../Packages/com.puzzlekit.adapters.unityiap",
+    "com.duktofn.puzzlekit-adapter-unityiap": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-adapter-unityiap",
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.puzzlekit.core": "0.1.0"
+        "com.duktofn.puzzlekit-core": "0.2.0"
       }
     },
-    "com.puzzlekit.core": {
-      "version": "file:../../Packages/com.puzzlekit.core",
+    "com.duktofn.puzzlekit-core": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-core",
       "depth": 0,
       "source": "local",
       "dependencies": {
         "com.unity.nuget.newtonsoft-json": "3.2.2"
       }
     },
-    "com.puzzlekit.game-editor": {
-      "version": "file:../../Packages/com.puzzlekit.game-editor",
+    "com.duktofn.puzzlekit-game-editor": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-game-editor",
       "depth": 0,
       "source": "local",
       "dependencies": {
-        "com.puzzlekit.core": "0.1.0"
+        "com.duktofn.puzzlekit-core": "0.2.0"
       }
+    },
+    "com.kyrylokuzyk.primetween": {
+      "version": "1.5.3",
+      "depth": 0,
+      "source": "registry",
+      "dependencies": {},
+      "url": "https://registry.npmjs.org"
     },
     "com.unity.2d.sprite": {
       "version": "1.0.0",

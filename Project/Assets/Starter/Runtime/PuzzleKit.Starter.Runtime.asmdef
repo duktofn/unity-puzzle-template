@@ -1,0 +1,21 @@
+{
+  "name": "PuzzleKit.Starter.Runtime",
+  "rootNamespace": "PuzzleKit.Starter",
+  "references": [
+    "PuzzleKit.Core.Runtime",
+    "UniTask",
+    "PrimeTween.Runtime",
+    "Unity.TextMeshPro",
+    "UnityEngine.UI",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

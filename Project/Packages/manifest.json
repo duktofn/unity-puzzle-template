@@ -9,16 +9,16 @@
     }
   ],
   "testables": [
-    "com.puzzlekit.core"
+    "com.duktofn.puzzlekit-core"
   ],
   "dependencies": {
     "com.cysharp.unitask": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.12",
     "com.kyrylokuzyk.primetween": "1.5.3",
-    "com.puzzlekit.adapters.firebase": "file:../../Packages/com.puzzlekit.adapters.firebase",
-    "com.puzzlekit.adapters.levelplay": "file:../../Packages/com.puzzlekit.adapters.levelplay",
-    "com.puzzlekit.adapters.unityiap": "file:../../Packages/com.puzzlekit.adapters.unityiap",
-    "com.puzzlekit.core": "file:../../Packages/com.puzzlekit.core",
-    "com.puzzlekit.game-editor": "file:../../Packages/com.puzzlekit.game-editor",
+    "com.duktofn.puzzlekit-adapter-firebase": "file:../../Packages/com.duktofn.puzzlekit-adapter-firebase",
+    "com.duktofn.puzzlekit-adapter-levelplay": "file:../../Packages/com.duktofn.puzzlekit-adapter-levelplay",
+    "com.duktofn.puzzlekit-adapter-unityiap": "file:../../Packages/com.duktofn.puzzlekit-adapter-unityiap",
+    "com.duktofn.puzzlekit-core": "file:../../Packages/com.duktofn.puzzlekit-core",
+    "com.duktofn.puzzlekit-game-editor": "file:../../Packages/com.duktofn.puzzlekit-game-editor",
     "com.unity.ai.assistant": "2.23.0-pre.2",
     "com.unity.ai.inference": "2.6.1",
     "com.unity.collab-proxy": "2.15.0",

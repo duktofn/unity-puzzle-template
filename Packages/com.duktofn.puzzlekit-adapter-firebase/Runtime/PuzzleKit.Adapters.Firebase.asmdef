@@ -1,0 +1,33 @@
+{
+  "name": "PuzzleKit.Adapters.Firebase",
+  "rootNamespace": "PuzzleKit.Adapters.Firebase",
+  "references": [
+    "PuzzleKit.Core.Runtime",
+    "UniTask"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [
+    {
+      "name": "com.google.firebase.app",
+      "expression": "12.0.0",
+      "define": "PUZZLEKIT_FIREBASE_APP"
+    },
+    {
+      "name": "com.google.firebase.analytics",
+      "expression": "12.0.0",
+      "define": "PUZZLEKIT_FIREBASE_ANALYTICS"
+    },
+    {
+      "name": "com.google.firebase.crashlytics",
+      "expression": "12.0.0",
+      "define": "PUZZLEKIT_FIREBASE_CRASHLYTICS"
+    }
+  ],
+  "noEngineReferences": false
+}

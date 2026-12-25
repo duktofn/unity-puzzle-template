@@ -1,0 +1,13 @@
+{
+  "name": "com.duktofn.puzzlekit-core",
+  "version": "0.2.0",
+  "displayName": "PuzzleKit Core",
+  "description": "Reusable core runtime, editor validators, build scripts, and tests for PuzzleKit mobile puzzle games.",
+  "unity": "6000.7",
+  "author": {
+    "name": "PuzzleKit"
+  },
+  "dependencies": {
+    "com.unity.nuget.newtonsoft-json": "3.2.2"
+  }
+}

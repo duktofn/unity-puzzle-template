@@ -1,18 +1,18 @@
 # New Game Checklist (`PuzzleKit`)
 
-Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2CPP) on `com.puzzlekit.core` with **zero edits to `Packages/com.puzzlekit.core`**.
+Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2CPP) on `com.duktofn.puzzlekit-core` with **zero edits to `Packages/com.duktofn.puzzlekit-core`**.
 
 ---
 
 ## 1. UPM & Dependencies
 
-- [ ] Reference `com.puzzlekit.core` (`PuzzleKit.Core.Runtime`, `PuzzleKit.Core.Editor`), `com.puzzlekit.game-editor`, and required adapters (`com.puzzlekit.adapters.levelplay`, `com.puzzlekit.adapters.unityiap`, `com.puzzlekit.adapters.firebase`) in `Project/Packages/manifest.json` via `file:` (or UPM registry).
+- [ ] Reference `com.duktofn.puzzlekit-core` (`PuzzleKit.Core.Runtime`, `PuzzleKit.Core.Editor`), `com.duktofn.puzzlekit-game-editor`, and required adapters (`com.duktofn.puzzlekit-adapter-levelplay`, `com.duktofn.puzzlekit-adapter-unityiap`, `com.duktofn.puzzlekit-adapter-firebase`) in `Project/Packages/manifest.json` via Git URL or `file:`.
 - [ ] Verify external runtime dependencies in `manifest.json`:
   - `com.cysharp.unitask` (`UniTask`)
   - `jp.hadashikick.vcontainer` (`VContainer`)
   - `com.kyrylokuzyk.primetween` (`PrimeTween`, scoped npm registry `https://registry.npmjs.org`, scope `com.kyrylokuzyk`)
-  - `com.unity.nuget.newtonsoft-json` (declared by `com.puzzlekit.core`)
-- [ ] Install SDK UPM packages as needed: `com.unity.services.levelplay` (v9.0+ auto-defines `PUZZLEKIT_LEVELPLAY`), `com.unity.purchasing` (v5.0+ auto-defines `PUZZLEKIT_UNITYIAP`).
+  - `com.unity.nuget.newtonsoft-json` (declared by `com.duktofn.puzzlekit-core`)
+- [ ] Install SDK UPM packages as needed: `com.unity.services.levelplay` (v9.5+ auto-defines `PUZZLEKIT_LEVELPLAY`), `com.unity.purchasing` (v5.0+ auto-defines `PUZZLEKIT_UNITYIAP`), Firebase `.tgz` packages (`com.google.firebase.app`/`analytics`/`crashlytics` v12+ auto-define `PUZZLEKIT_FIREBASE_*`).
 - [ ] Keep external raw art/animation outside template packages and Git under root `Art/` and `Anim/`.
 - [ ] Run the **Setup & Dependency Validator** (`PuzzleKit.Core.Editor`) and resolve all missing package or config errors.
 
@@ -30,7 +30,7 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
 
 ## 3. Gameplay Assembly & Contracts
 
-- [ ] Create an isolated game assembly (e.g., `Assets/<Game>/Game.<Name>.asmdef`) referencing `PuzzleKit.Core.Runtime`, `UniTask`, and `VContainer`. Never reference `com.puzzlekit.core` in reverse or edit Core files.
+- [ ] Create an isolated game assembly (e.g., `Assets/<Game>/Game.<Name>.asmdef`) referencing `PuzzleKit.Core.Runtime`, `UniTask`, and `VContainer`. Never reference `com.duktofn.puzzlekit-core` in reverse or edit Core files.
 - [ ] Implement `ILevelSession` (`IAsyncDisposable`, `Completed` event emitting `LevelOutcome`, `LoadAsync`, `StartLevel`, `Pause`, `Resume`, `RestartAsync`).
 - [ ] Implement optional gameplay contracts on the session only if used:
   - `IRevivable` (`CanRevive`, `TryReviveAsync`) — keep session alive on Lose until revive is declined/unavailable/failed.
@@ -46,14 +46,14 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
 
 ## 4. Data, Levels & Configs
 
-- [ ] Copy/customize `Assets/Starter/` configs (never commit secrets or ad/IAP IDs inside `com.puzzlekit.core`):
+- [ ] Copy/customize `Assets/Starter/` configs (never commit secrets or ad/IAP IDs inside `com.duktofn.puzzlekit-core`):
   - Core & Persistence: `BootConfig` (`_homeSceneName`, `_gameplaySceneName`, `_firstTimeDirectToLevel1`, `_networkStageTimeoutSeconds`), `SaveConfig` (`_fileName`, `_currentSchemaVersion`, `_enableObfuscation`, `_obfuscationKey`), `AudioConfig`, `TimeConfig`.
   - Economy & Meta: `CurrencyConfig`, `InventoryConfig`, `ShopConfig`, `RewardConfig` (toggle Daily/Weekly independently, Streak Recovery), `EventDealConfig`.
   - UI & Feel: `UIThemeConfig`, `UIGameFeelPreset`, `PopupPriorityConfig`.
   - Levels: `LevelConfig` (`builtInLevelsSubfolder`, `remoteManifestUrl`, `defaultEndOfLevelsMode`, `defaultLoopFromIndex`).
 - [ ] Place built-in level JSONs and `levels_manifest.json` under `Assets/StreamingAssets/<builtInLevelsSubfolder>/` (default `Levels`).
 - [ ] Configure `LocalizationConfig` (`_defaultLocale`, `_csvAsset` with `EN` / `VI` columns, and per-locale `TMP_FontAsset` fallback entries) for `CsvLocalizationService`.
-- [ ] Author and validate levels & configs in the **Unified Game Editor** (`com.puzzlekit.game-editor`):
+- [ ] Author and validate levels & configs in the **Unified Game Editor** (`com.duktofn.puzzlekit-game-editor`):
   - Use the Levels tab for ordering, schema validation, 1-click Playtest, and bulk JSON Export/Import.
   - Optionally implement `IGameLevelEditorModule` (custom inspector/payload), `ILevelSolver` (async batch solvability check), and `IGameConfigTab` in an Editor assembly referencing `PuzzleKit.GameEditor.Editor`.
 - [ ] Configure Static CDN publishing (`ILevelPublisher`) for `levels_manifest.json` (`minClientVersion` gate) + `remote_config.json`, and verify offline fallback to cached (`persistentDataPath`) / `StreamingAssets` levels.
@@ -85,6 +85,6 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
   - No `FakeAdService`, `FakeIapService`, or `FakeConsentService` is wired in the Release build (build script must fail if any Fake Ads/IAP service is bound).
 - [ ] Verify Zero-Core-Edit invariant:
   ```sh
-  git diff Packages/com.puzzlekit.core
+  git diff Packages/com.duktofn.puzzlekit-core
   ```
   Output must be empty.

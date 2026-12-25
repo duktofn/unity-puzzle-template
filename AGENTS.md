@@ -6,7 +6,7 @@
 
 ## 2. Think Before Coding (Simplicity First)
 - Think through the problem, callers, and data flow before writing any code.
-- **50-Line Rule:** If a 50-line implementation solves the problem with equivalent quality and no hidden trade-offs compared to a 200-line implementation, always choose the 50-line solution.
+- **Must-Follow Rule:** If a 50-line implementation solves the problem with equivalent quality and no hidden trade-offs compared to a 200-line implementation, always choose the 50-line solution (less is more). 
 - Avoid speculative abstractions, unused extension layers, and features outside approved specs (`docs/TEMPLATE_SPEC.md`).
 
 ## 3. Zero Comments in Code

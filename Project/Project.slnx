@@ -1,17 +1,20 @@
 ﻿<Solution>
-  <Project Path="PuzzleKit.Core.Runtime.csproj" />
   <Project Path="PuzzleKit.GameEditor.Editor.csproj" />
+  <Project Path="PuzzleKit.Starter.Runtime.csproj" />
+  <Project Path="PuzzleKit.Core.Tests.EditMode.csproj" />
+  <Project Path="PuzzleKit.Core.Runtime.csproj" />
   <Project Path="PuzzleKit.Demo2D.Editor.csproj" />
   <Project Path="PuzzleKit.Adapters.LevelPlay.csproj" />
-  <Project Path="PuzzleKit.Core.Editor.csproj" />
   <Project Path="PuzzleKit.Demo3D.Runtime.csproj" />
+  <Project Path="PuzzleKit.Adapters.Firebase.csproj" />
   <Project Path="PuzzleKit.Adapters.UnityIAP.csproj" />
   <Project Path="PuzzleKit.Demo3D.Editor.csproj" />
   <Project Path="PuzzleKit.Demo2D.Runtime.csproj" />
-  <Project Path="PuzzleKit.Core.Tests.EditMode.csproj" />
   <Project Path="PuzzleKit.Demo3D.Tests.csproj" />
-  <Project Path="PuzzleKit.Core.Tests.PlayMode.csproj" />
+  <Project Path="PuzzleKit.Core.Editor.csproj" />
   <Project Path="Assembly-CSharp.csproj" />
   <Project Path="PuzzleKit.Demo2D.Tests.csproj" />
+  <Project Path="PuzzleKit.Starter.Editor.csproj" />
+  <Project Path="PuzzleKit.Core.Tests.PlayMode.csproj" />
   <Project Path="Assembly-CSharp-Editor.csproj" />
 </Solution>

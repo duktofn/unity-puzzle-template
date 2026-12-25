@@ -1,0 +1,13 @@
+{
+  "name": "com.duktofn.puzzlekit-adapter-firebase",
+  "version": "0.2.0",
+  "displayName": "PuzzleKit Firebase Adapter",
+  "description": "Isolated Firebase Analytics and Crashlytics adapter implementing PuzzleKit Core telemetry contracts.",
+  "unity": "6000.7",
+  "author": {
+    "name": "PuzzleKit"
+  },
+  "dependencies": {
+    "com.duktofn.puzzlekit-core": "0.2.0"
+  }
+}
