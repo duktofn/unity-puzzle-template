@@ -1,0 +1,18 @@
+{
+  "name": "PuzzleKit.Core.Editor",
+  "rootNamespace": "PuzzleKit.Core.Editor",
+  "references": [
+    "PuzzleKit.Core.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

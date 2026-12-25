@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fb4b94b59b1f4ad47b9ca138529499b2, type: 3}
+  m_Name: UIGameFeelPreset
+  m_EditorClassIdentifier: PuzzleKit.Core.Runtime::PuzzleKit.Core.UIGameFeelPreset
+  _buttonPressScale: 0.92
+  _buttonPressDuration: 0.08
+  _buttonReleaseDuration: 0.16
+  _buttonPunchStrength: 0.12
+  _popupDimAlpha: 0.6
+  _popupDimDuration: 0.2
+  _popupStartScale: 0.85
+  _popupShowDuration: 0.28
+  _popupHideDuration: 0.16
+  _tabSpringDuration: 0.22
+  _coinFlyDuration: 0.55
+  _counterRollDuration: 0.4
+  _progressFillDuration: 0.35
+  _errorShakeStrength: {x: 14, y: 0, z: 0}
+  _errorShakeDuration: 0.3
+  _errorShakeFrequency: 18

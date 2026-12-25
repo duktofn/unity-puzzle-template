@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "minClientVersion": "0.1.0",
+  "contentVersion": 1,
+  "updatedUtc": "2026-12-25T00:00:00Z",
+  "endOfLevelsMode": 0,
+  "loopFromIndex": 0,
+  "levels": [
+    {
+      "id": "demo2d_001",
+      "index": 0,
+      "difficulty": 1,
+      "hash": "603678add4180a538fa0f4a5002a7c9533b0d086c69bfd1a7585aaec56572bd1",
+      "file": "level_001.json"
+    },
+    {
+      "id": "demo2d_002",
+      "index": 1,
+      "difficulty": 2,
+      "hash": "003a354a5e6cdb4a42d9d981a78e4c3fe44ad1c5bc618dcb694da4c398af286a",
+      "file": "level_002.json"
+    },
+    {
+      "id": "demo2d_003",
+      "index": 2,
+      "difficulty": 3,
+      "hash": "ef42fa53fcace2fc3ef215bec75e08fbdcf38d6c6c3811525b5cf34ecbb0cf47",
+      "file": "level_003.json"
+    }
+  ]
+}

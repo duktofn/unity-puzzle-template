@@ -1,0 +1,21 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e3a48b67fb620e841b7acd4a56012451, type: 3}
+  m_Name: LocalizationConfig
+  m_EditorClassIdentifier: PuzzleKit.Core.Runtime::PuzzleKit.Core.LocalizationConfig
+  _defaultLocale: en
+  _csvAsset: {fileID: 4900000, guid: 0e8cd2ca04f0be847bb7b81265ed69d1, type: 3}
+  _locales:
+  - _localeCode: en
+    _fallbackFont: {fileID: 0}
+  - _localeCode: vi
+    _fallbackFont: {fileID: 0}

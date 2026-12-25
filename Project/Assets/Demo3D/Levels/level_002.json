@@ -1,0 +1,10 @@
+{
+  "stackCapacity": 3,
+  "maxMoves": 12,
+  "stacks": [
+    { "blocks": [1, 2, 3] },
+    { "blocks": [2, 3, 1] },
+    { "blocks": [3, 1, 2] },
+    { "blocks": [] }
+  ]
+}

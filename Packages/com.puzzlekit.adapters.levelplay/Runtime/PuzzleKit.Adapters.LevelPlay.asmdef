@@ -1,0 +1,26 @@
+{
+  "name": "PuzzleKit.Adapters.LevelPlay",
+  "rootNamespace": "PuzzleKit.Adapters.LevelPlay",
+  "references": [
+    "PuzzleKit.Core.Runtime",
+    "UniTask",
+    "Unity.LevelPlay"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "PUZZLEKIT_LEVELPLAY"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.services.levelplay",
+      "expression": "9.5.0",
+      "define": "PUZZLEKIT_LEVELPLAY"
+    }
+  ],
+  "noEngineReferences": false
+}

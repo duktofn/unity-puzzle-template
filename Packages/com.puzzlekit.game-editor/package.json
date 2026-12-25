@@ -1,0 +1,13 @@
+{
+  "name": "com.puzzlekit.game-editor",
+  "version": "0.1.0",
+  "displayName": "PuzzleKit Game Editor",
+  "description": "Unified modular Game Editor window for levels, configs, solvability harness, and CDN publishing.",
+  "unity": "6000.7",
+  "author": {
+    "name": "PuzzleKit"
+  },
+  "dependencies": {
+    "com.puzzlekit.core": "0.1.0"
+  }
+}

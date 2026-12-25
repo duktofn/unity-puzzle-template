@@ -1,0 +1,21 @@
+{
+  "name": "PuzzleKit.Demo2D.Editor",
+  "rootNamespace": "PuzzleKit.Demo2D.Editor",
+  "references": [
+    "PuzzleKit.Demo2D.Runtime",
+    "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameEditor.Editor",
+    "UniTask"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

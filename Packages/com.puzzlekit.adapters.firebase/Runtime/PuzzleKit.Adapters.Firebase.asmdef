@@ -1,0 +1,18 @@
+{
+  "name": "PuzzleKit.Adapters.Firebase",
+  "rootNamespace": "PuzzleKit.Adapters.Firebase",
+  "references": [
+    "PuzzleKit.Core.Runtime"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "PUZZLEKIT_FIREBASE"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

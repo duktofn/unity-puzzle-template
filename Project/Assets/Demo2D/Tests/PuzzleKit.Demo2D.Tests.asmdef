@@ -1,0 +1,24 @@
+{
+  "name": "PuzzleKit.Demo2D.Tests",
+  "rootNamespace": "PuzzleKit.Demo2D.Tests",
+  "references": [
+    "PuzzleKit.Demo2D.Runtime",
+    "PuzzleKit.Core.Runtime",
+    "UniTask",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

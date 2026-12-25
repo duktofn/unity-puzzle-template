@@ -1,0 +1,23 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e37e83c7d6eb6184aaaa11d3a702db8a, type: 3}
+  m_Name: CurrencyConfig
+  m_EditorClassIdentifier: PuzzleKit.Core.Runtime::PuzzleKit.Core.CurrencyConfig
+  _currencies:
+  - id: coin
+    displayNameKey: currency_coin
+    initialBalance: 0
+    isHardCurrency: 0
+  - id: gem
+    displayNameKey: currency_gem
+    initialBalance: 0
+    isHardCurrency: 1

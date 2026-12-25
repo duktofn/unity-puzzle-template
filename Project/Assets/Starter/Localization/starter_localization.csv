@@ -1,0 +1,26 @@
+key,en,vi
+play,Play,Chơi
+home,Home,Trang chủ
+shop,Shop,Cửa hàng
+settings,Settings,Cài đặt
+daily_reward,Daily Reward,Quà hằng ngày
+weekly_reward,Weekly Reward,Quà hằng tuần
+claim,Claim,Nhận
+claimed,Claimed,Đã nhận
+offline_required,Internet connection required,Cần kết nối mạng
+restore_purchases,Restore Purchases,Khôi phục giao dịch
+remove_ads,Remove Ads,Xóa quảng cáo
+music,Music,Nhạc nền
+sfx,Sound Effects,Âm thanh
+haptics,Haptics,Rung
+language,Language,Ngôn ngữ
+privacy_options,Privacy Options,Tùy chọn quyền riêng tư
+level_n,Level {0},Màn {0}
+win_title,Level Complete!,Hoàn thành màn!
+lose_title,Out of Moves,Hết lượt đi
+revive,Continue,Tiếp tục
+retry,Retry,Thử lại
+coming_soon,Coming Soon,Sắp ra mắt
+insufficient_funds,Not enough currency,Không đủ tiền tệ
+ad_not_ready,Ad not ready,Quảng cáo chưa sẵn sàng
+exit_confirm,Leave current level?,Rời màn chơi hiện tại?

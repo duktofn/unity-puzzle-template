@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4f84f907f719ca94493046b9abaa9832, type: 3}
+  m_Name: UIThemeConfig
+  m_EditorClassIdentifier: PuzzleKit.Core.Runtime::PuzzleKit.Core.UIThemeConfig
+  _primaryColor: {r: 0.18, g: 0.52, b: 0.96, a: 1}
+  _secondaryColor: {r: 0.32, g: 0.36, b: 0.48, a: 1}
+  _accentColor: {r: 1, g: 0.76, b: 0.14, a: 1}
+  _backgroundColor: {r: 0.09, g: 0.11, b: 0.16, a: 1}
+  _textPrimaryColor: {r: 1, g: 1, b: 1, a: 1}
+  _textSecondaryColor: {r: 0.75, g: 0.8, b: 0.88, a: 1}
+  _primaryFont: {fileID: 0}
+  _primaryButtonSprite: {fileID: 0}
+  _secondaryButtonSprite: {fileID: 0}
+  _panelRoundedSprite: {fileID: 0}

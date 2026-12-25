@@ -1,0 +1,29 @@
+{
+  "name": "PuzzleKit.Adapters.UnityIAP",
+  "rootNamespace": "PuzzleKit.Adapters.UnityIAP",
+  "references": [
+    "PuzzleKit.Core.Runtime",
+    "UniTask",
+    "Unity.Purchasing",
+    "Unity.Purchasing.Stores",
+    "Unity.Purchasing.Security",
+    "Unity.Purchasing.SecurityCore"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [
+    "PUZZLEKIT_UNITYIAP"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.purchasing",
+      "expression": "5.0.0",
+      "define": "PUZZLEKIT_UNITYIAP"
+    }
+  ],
+  "noEngineReferences": false
+}
