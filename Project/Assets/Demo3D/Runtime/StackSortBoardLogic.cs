@@ -25,7 +25,7 @@ namespace PuzzleKit.Demo3D
         public int MovesUsed { get; private set; }
         public int StackCount => _stacks.Count;
         public bool IsWon => CheckWon();
-        public bool IsLost => !IsWon && MovesUsed >= MaxMoves;
+        public bool IsLost => !IsWon && (MovesUsed >= MaxMoves || !HasAnyLegalMove());
 
         public StackSortBoardLogic(StackSortLevelData data)
         {
@@ -64,9 +64,32 @@ namespace PuzzleKit.Demo3D
             return _stacks[index];
         }
 
+        public bool HasAnyLegalMove()
+        {
+            int count = _stacks.Count;
+            for (int from = 0; from < count; from++)
+            {
+                List<int> src = _stacks[from];
+                if (src.Count == 0)
+                {
+                    continue;
+                }
+
+                for (int to = 0; to < count; to++)
+                {
+                    if (from != to && CanTransferBlock(src, _stacks[to]))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
         public bool CanMove(int fromIndex, int toIndex)
         {
-            if (IsWon || IsLost || fromIndex == toIndex)
+            if (IsWon || MovesUsed >= MaxMoves || fromIndex == toIndex)
             {
                 return false;
             }
@@ -76,14 +99,7 @@ namespace PuzzleKit.Demo3D
                 return false;
             }
 
-            List<int> from = _stacks[fromIndex];
-            List<int> to = _stacks[toIndex];
-            if (from.Count == 0 || to.Count >= StackCapacity)
-            {
-                return false;
-            }
-
-            return to.Count == 0 || to[to.Count - 1] == from[from.Count - 1];
+            return CanTransferBlock(_stacks[fromIndex], _stacks[toIndex]);
         }
 
         public bool TryMove(int fromIndex, int toIndex)
@@ -133,6 +149,16 @@ namespace PuzzleKit.Demo3D
             {
                 MaxMoves += amount;
             }
+        }
+
+        private bool CanTransferBlock(List<int> from, List<int> to)
+        {
+            if (from.Count == 0 || to.Count >= StackCapacity)
+            {
+                return false;
+            }
+
+            return to.Count == 0 || to[to.Count - 1] == from[from.Count - 1];
         }
 
         private bool CheckWon()

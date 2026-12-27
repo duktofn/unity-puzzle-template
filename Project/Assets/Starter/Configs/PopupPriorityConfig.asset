@@ -12,4 +12,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: e6dc9b05c7edc3f48957e273aa42fc51, type: 3}
   m_Name: PopupPriorityConfig
   m_EditorClassIdentifier: PuzzleKit.Core.Runtime::PuzzleKit.Core.PopupPriorityConfig
-  _orderedPopupIds: []
+  _orderedPopupIds:
+  - daily_reward
+  - special_deal
+  - notice

@@ -4,6 +4,7 @@
   "references": [
     "PuzzleKit.Starter.Runtime",
     "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameFeel.Runtime",
     "Unity.TextMeshPro",
     "UnityEngine.UI",
     "Unity.InputSystem"

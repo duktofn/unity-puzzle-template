@@ -6,7 +6,7 @@ using Cysharp.Threading.Tasks;
 
 namespace PuzzleKit.Core
 {
-    public sealed class AdsManager
+    public sealed class AdsManager : IDisposable
     {
         private readonly AdsConfig _config;
         private readonly IAdService _adService;
@@ -15,10 +15,13 @@ namespace PuzzleKit.Core
         private readonly IMessageBus _messageBus;
         private readonly IAnalyticsService _analytics;
         private readonly IRemoteConfigService _remoteConfig;
+        private readonly IMonotonicClock _monotonicClock;
+        private readonly IDisposable _entitlementSubscription;
         private readonly Dictionary<string, DateTime> _lastPlacementUtc = new Dictionary<string, DateTime>(StringComparer.Ordinal);
-        private DateTime _sessionStartUtc;
+        private double _sessionStartMonotonicSeconds;
         private DateTime? _lastInterstitialUtc;
         private DateTime? _lastRewardedUtc;
+        private bool _isAdShowing;
 
         public int SessionInterstitialCount { get; private set; }
         public int SessionRewardedCount { get; private set; }
@@ -30,7 +33,8 @@ namespace PuzzleKit.Core
             ITimeService timeService,
             IMessageBus messageBus,
             IAnalyticsService analytics,
-            IRemoteConfigService remoteConfig = null)
+            IRemoteConfigService remoteConfig = null,
+            IMonotonicClock monotonicClock = null)
         {
             _config = config;
             _adService = adService;
@@ -39,7 +43,14 @@ namespace PuzzleKit.Core
             _messageBus = messageBus;
             _analytics = analytics;
             _remoteConfig = remoteConfig;
-            _sessionStartUtc = _timeService.UtcNow;
+            _monotonicClock = monotonicClock ?? new UnityMonotonicClock();
+            _sessionStartMonotonicSeconds = _monotonicClock.RealtimeSinceStartupSeconds;
+            _entitlementSubscription = _messageBus?.Subscribe<EntitlementChangedMessage>(_ => RefreshBanner());
+        }
+
+        public void Dispose()
+        {
+            _entitlementSubscription?.Dispose();
         }
 
         public bool HasRemoveAds()
@@ -60,7 +71,7 @@ namespace PuzzleKit.Core
 
         public async UniTask<AdResult> ShowInterstitialAsync(string trigger, int currentLevelIndex, CancellationToken ct)
         {
-            if (HasRemoveAds())
+            if (_isAdShowing || HasRemoveAds())
             {
                 return AdResult.SkippedByPolicy;
             }
@@ -75,13 +86,13 @@ namespace PuzzleKit.Core
                 return AdResult.SkippedByPolicy;
             }
 
-            DateTime now = _timeService.UtcNow;
             float firstAdDelay = GetFloatOverride("first_ad_delay_seconds", _config.firstAdDelaySeconds);
-            if ((now - _sessionStartUtc).TotalSeconds < firstAdDelay)
+            if (_monotonicClock.RealtimeSinceStartupSeconds - _sessionStartMonotonicSeconds < firstAdDelay)
             {
                 return AdResult.SkippedByPolicy;
             }
 
+            DateTime now = _timeService.UtcNow;
             DateTime? lastInterstitial = ResolveLastInterstitialUtc();
             float interCooldown = GetFloatOverride("cooldown_between_interstitials_seconds", _config.cooldownBetweenInterstitialsSeconds);
             if (lastInterstitial.HasValue && (now - lastInterstitial.Value).TotalSeconds < interCooldown)
@@ -101,6 +112,7 @@ namespace PuzzleKit.Core
                 return AdResult.NotReady;
             }
 
+            _isAdShowing = true;
             _messageBus.Publish(new AdVisibilityChangedMessage(true, "interstitial"));
             AdResult result;
             try
@@ -109,6 +121,7 @@ namespace PuzzleKit.Core
             }
             finally
             {
+                _isAdShowing = false;
                 _messageBus.Publish(new AdVisibilityChangedMessage(false, "interstitial"));
             }
 
@@ -117,6 +130,7 @@ namespace PuzzleKit.Core
                 DateTime shownAt = _timeService.UtcNow;
                 _lastInterstitialUtc = shownAt;
                 _saveService.State.adState.lastInterstitialUtc = shownAt.ToString("O", CultureInfo.InvariantCulture);
+                _saveService.RequestDebouncedSave(SaveReason.Transaction);
                 SessionInterstitialCount++;
                 _analytics.Track(
                     "ad_interstitial_shown",
@@ -132,6 +146,11 @@ namespace PuzzleKit.Core
 
         public async UniTask<AdResult> ShowRewardedAsync(string placementId, int currentLevelIndex, CancellationToken ct)
         {
+            if (string.IsNullOrEmpty(placementId) || _isAdShowing)
+            {
+                return AdResult.SkippedByPolicy;
+            }
+
             DateTime now = _timeService.UtcNow;
             EnsureDailyBucket(now);
 
@@ -168,6 +187,7 @@ namespace PuzzleKit.Core
                 return AdResult.NotReady;
             }
 
+            _isAdShowing = true;
             _messageBus.Publish(new AdVisibilityChangedMessage(true, "rewarded"));
             AdResult result;
             try
@@ -176,6 +196,7 @@ namespace PuzzleKit.Core
             }
             finally
             {
+                _isAdShowing = false;
                 _messageBus.Publish(new AdVisibilityChangedMessage(false, "rewarded"));
             }
 
@@ -198,7 +219,7 @@ namespace PuzzleKit.Core
         public void ResetCooldowns()
         {
             float firstAdDelay = GetFloatOverride("first_ad_delay_seconds", _config.firstAdDelaySeconds);
-            _sessionStartUtc = _timeService.UtcNow.AddSeconds(-Math.Max(0f, firstAdDelay) - 1f);
+            _sessionStartMonotonicSeconds = _monotonicClock.RealtimeSinceStartupSeconds - Math.Max(0f, firstAdDelay) - 1d;
             _lastInterstitialUtc = null;
             _lastRewardedUtc = null;
             _lastPlacementUtc.Clear();
@@ -207,6 +228,7 @@ namespace PuzzleKit.Core
             adState.lastInterstitialUtc = null;
             adState.lastRewardedUtc = null;
             adState.rewardedClaimsToday.Clear();
+            _saveService.RequestDebouncedSave(SaveReason.Transaction);
         }
 
         private void RecordRewardedCompletion(string placementId, DateTime completedAt)
@@ -216,6 +238,7 @@ namespace PuzzleKit.Core
             adState.rewardedClaimsToday.TryGetValue(placementId, out int claims);
             adState.rewardedClaimsToday[placementId] = claims + 1;
             adState.lastRewardedUtc = completedAt.ToString("O", CultureInfo.InvariantCulture);
+            _saveService.RequestDebouncedSave(SaveReason.Transaction);
 
             _lastRewardedUtc = completedAt;
             _lastPlacementUtc[placementId] = completedAt;

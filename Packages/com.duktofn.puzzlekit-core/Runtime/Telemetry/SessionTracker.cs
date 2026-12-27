@@ -12,8 +12,11 @@ namespace PuzzleKit.Core
         private readonly Func<DateTime> _utcNowProvider;
         private readonly Func<int> _interstitialCountProvider;
         private readonly Func<int> _rewardedCountProvider;
+        private readonly IMonotonicClock _monotonicClock;
         private DateTime _sessionStartUtc;
+        private double _sessionStartMonotonic;
         private DateTime? _pausedUtc;
+        private double? _pausedMonotonic;
         private int _sessionStartInterCount;
         private int _sessionStartRewardedCount;
 
@@ -26,7 +29,8 @@ namespace PuzzleKit.Core
             float backgroundTimeoutSeconds = 30f,
             Func<DateTime> utcNowProvider = null,
             Func<int> interstitialCountProvider = null,
-            Func<int> rewardedCountProvider = null)
+            Func<int> rewardedCountProvider = null,
+            IMonotonicClock monotonicClock = null)
         {
             _analytics = analytics;
             _saveService = saveService;
@@ -34,6 +38,7 @@ namespace PuzzleKit.Core
             _utcNowProvider = utcNowProvider ?? (() => DateTime.UtcNow);
             _interstitialCountProvider = interstitialCountProvider;
             _rewardedCountProvider = rewardedCountProvider;
+            _monotonicClock = monotonicClock ?? (utcNowProvider == null ? new UnityMonotonicClock() : null);
         }
 
         public void StartSession()
@@ -51,7 +56,9 @@ namespace PuzzleKit.Core
             state.lastLoginUtc = now.ToString("O", CultureInfo.InvariantCulture);
 
             _sessionStartUtc = now;
+            _sessionStartMonotonic = _monotonicClock != null ? _monotonicClock.RealtimeSinceStartupSeconds : 0d;
             _pausedUtc = null;
+            _pausedMonotonic = null;
             _sessionStartInterCount = _interstitialCountProvider != null ? _interstitialCountProvider() : 0;
             _sessionStartRewardedCount = _rewardedCountProvider != null ? _rewardedCountProvider() : 0;
             IsSessionActive = true;
@@ -74,6 +81,10 @@ namespace PuzzleKit.Core
                 if (IsSessionActive && !_pausedUtc.HasValue)
                 {
                     _pausedUtc = _utcNowProvider();
+                    if (_monotonicClock != null)
+                    {
+                        _pausedMonotonic = _monotonicClock.RealtimeSinceStartupSeconds;
+                    }
                 }
 
                 return;
@@ -91,11 +102,16 @@ namespace PuzzleKit.Core
             }
 
             DateTime pausedAt = _pausedUtc.Value;
+            double? pausedMonotonic = _pausedMonotonic;
             _pausedUtc = null;
-            double backgroundSeconds = (_utcNowProvider() - pausedAt).TotalSeconds;
+            _pausedMonotonic = null;
+
+            double backgroundSeconds = _monotonicClock != null && pausedMonotonic.HasValue
+                ? _monotonicClock.RealtimeSinceStartupSeconds - pausedMonotonic.Value
+                : (_utcNowProvider() - pausedAt).TotalSeconds;
             if (backgroundSeconds >= _backgroundTimeoutSeconds)
             {
-                EndSessionAt(pausedAt);
+                EndSessionAt(pausedAt, pausedMonotonic);
                 StartSession();
             }
         }
@@ -107,12 +123,14 @@ namespace PuzzleKit.Core
                 return;
             }
 
-            EndSessionAt(_utcNowProvider());
+            EndSessionAt(_utcNowProvider(), _monotonicClock?.RealtimeSinceStartupSeconds);
         }
 
-        private void EndSessionAt(DateTime endUtc)
+        private void EndSessionAt(DateTime endUtc, double? endMonotonic)
         {
-            double durationSeconds = Math.Max(0d, (endUtc - _sessionStartUtc).TotalSeconds);
+            double durationSeconds = _monotonicClock != null && endMonotonic.HasValue
+                ? Math.Max(0d, endMonotonic.Value - _sessionStartMonotonic)
+                : Math.Max(0d, (endUtc - _sessionStartUtc).TotalSeconds);
             int currentInter = _interstitialCountProvider != null ? _interstitialCountProvider() : 0;
             int currentRewarded = _rewardedCountProvider != null ? _rewardedCountProvider() : 0;
             int interCount = Math.Max(0, currentInter - _sessionStartInterCount);
@@ -120,6 +138,7 @@ namespace PuzzleKit.Core
 
             IsSessionActive = false;
             _pausedUtc = null;
+            _pausedMonotonic = null;
 
             _analytics.Track(
                 "session_end",

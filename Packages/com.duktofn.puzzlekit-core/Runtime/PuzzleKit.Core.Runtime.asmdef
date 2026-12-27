@@ -4,9 +4,7 @@
   "references": [
     "UniTask",
     "VContainer",
-    "PrimeTween.Runtime",
     "Unity.TextMeshPro",
-    "UnityEngine.UI",
     "Unity.InputSystem"
   ],
   "includePlatforms": [],

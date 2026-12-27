@@ -1,6 +1,6 @@
 {
   "name": "com.duktofn.puzzlekit-adapter-levelplay",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "PuzzleKit LevelPlay Adapter",
   "description": "Isolated LevelPlay Ads Mediation adapter implementing PuzzleKit Core ad and consent contracts.",
   "unity": "6000.7",
@@ -8,6 +8,6 @@
     "name": "PuzzleKit"
   },
   "dependencies": {
-    "com.duktofn.puzzlekit-core": "0.2.0"
+    "com.duktofn.puzzlekit-core": "0.3.0"
   }
 }

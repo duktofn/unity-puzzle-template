@@ -71,13 +71,26 @@ namespace PuzzleKit.Demo2D.Editor
                 return false;
             }
 
+            int litCount = 0;
             for (int i = 0; i < data.cells.Length; i++)
             {
-                if (data.cells[i] != 0 && data.cells[i] != 1)
+                int cell = data.cells[i];
+                if (cell != 0 && cell != 1)
                 {
                     error = $"Cell index {i} must be 0 or 1.";
                     return false;
                 }
+
+                if (cell == 1)
+                {
+                    litCount++;
+                }
+            }
+
+            if (litCount == 0)
+            {
+                error = "Level is already solved (no lit cells).";
+                return false;
             }
 
             return true;
@@ -90,13 +103,36 @@ namespace PuzzleKit.Demo2D.Editor
                 return;
             }
 
-            LightsOutLevelData data = string.IsNullOrWhiteSpace(doc.PayloadJson)
-                ? JsonUtility.FromJson<LightsOutLevelData>(CreateDefaultPayloadJson())
-                : JsonUtility.FromJson<LightsOutLevelData>(doc.PayloadJson);
-
-            if (data == null)
+            LightsOutLevelData data;
+            try
             {
-                EditorGUILayout.HelpBox("Invalid Lights-Out JSON payload.", MessageType.Error);
+                data = string.IsNullOrWhiteSpace(doc.PayloadJson)
+                    ? null
+                    : JsonUtility.FromJson<LightsOutLevelData>(doc.PayloadJson);
+            }
+            catch (Exception ex)
+            {
+                EditorGUILayout.HelpBox($"Invalid Lights-Out JSON: {ex.Message}", MessageType.Error);
+                return;
+            }
+
+            if (data == null
+                || data.width < 2
+                || data.width > 5
+                || data.height < 2
+                || data.height > 5
+                || data.cells == null
+                || data.cells.Length != data.width * data.height)
+            {
+                EditorGUILayout.HelpBox(
+                    "Payload is not a valid Lights-Out grid. Click below to initialize a default grid.",
+                    MessageType.Warning);
+                if (GUILayout.Button("Initialize Lights-Out Grid"))
+                {
+                    doc.PayloadJson = CreateDefaultPayloadJson();
+                    doc.IsDirty = true;
+                }
+
                 return;
             }
 
@@ -105,7 +141,7 @@ namespace PuzzleKit.Demo2D.Editor
             int newHeight = Mathf.Clamp(EditorGUILayout.IntField("Height", data.height), 2, 5);
             int newMaxMoves = Mathf.Max(1, EditorGUILayout.IntField("Max Moves", data.maxMoves));
 
-            if (newWidth != data.width || newHeight != data.height || data.cells == null || data.cells.Length != newWidth * newHeight)
+            if (newWidth != data.width || newHeight != data.height)
             {
                 data.width = newWidth;
                 data.height = newHeight;

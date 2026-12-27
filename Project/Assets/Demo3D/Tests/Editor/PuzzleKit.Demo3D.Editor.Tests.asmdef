@@ -1,0 +1,28 @@
+{
+  "name": "PuzzleKit.Demo3D.Editor.Tests",
+  "rootNamespace": "PuzzleKit.Demo3D.Editor.Tests",
+  "references": [
+    "PuzzleKit.Demo3D.Runtime",
+    "PuzzleKit.Demo3D.Editor",
+    "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameEditor.Editor",
+    "UniTask",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

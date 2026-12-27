@@ -24,15 +24,18 @@ namespace PuzzleKit.Demo3D
         [SerializeField] private float _blockGapY = 0.08f;
         [SerializeField] private Color _baseColor = new Color(0.3f, 0.32f, 0.38f, 1f);
 
-        private readonly List<GameObject> _spawned = new List<GameObject>();
+        private readonly List<MeshRenderer> _pedestals = new List<MeshRenderer>();
+        private readonly List<MeshRenderer> _blocks = new List<MeshRenderer>();
         private MaterialPropertyBlock _propertyBlock;
         private StackSortBoardLogic _board;
+        private int _activePedestalCount;
 
         public void Bind(StackSortBoardLogic board)
         {
             _board = board;
             _propertyBlock ??= new MaterialPropertyBlock();
-            RebuildVisuals();
+            EnsurePedestals();
+            Refresh();
             FitCamera();
         }
 
@@ -43,50 +46,103 @@ namespace PuzzleKit.Demo3D
                 return;
             }
 
-            RebuildVisuals();
+            if (_activePedestalCount != _board.StackCount)
+            {
+                EnsurePedestals();
+            }
+
+            int stackCount = _board.StackCount;
+            float halfW = (stackCount - 1) * _columnSpacing * 0.5f;
+            float stepY = _blockSize.y + _blockGapY;
+            int blockIndex = 0;
+
+            for (int col = 0; col < stackCount; col++)
+            {
+                float x = col * _columnSpacing - halfW;
+                IReadOnlyList<int> blocks = _board.GetStack(col);
+                for (int row = 0; row < blocks.Count; row++)
+                {
+                    MeshRenderer block = GetOrCreateBlock(blockIndex++);
+                    if (!block.gameObject.activeSelf)
+                    {
+                        block.gameObject.SetActive(true);
+                    }
+
+                    block.transform.localPosition = new Vector3(x, _blockSize.y * 0.5f + row * stepY, 0f);
+                    block.transform.localScale = _blockSize;
+                    ApplyColor(block, ResolveColor(blocks[row]));
+                }
+            }
+
+            for (int i = blockIndex; i < _blocks.Count; i++)
+            {
+                if (_blocks[i].gameObject.activeSelf)
+                {
+                    _blocks[i].gameObject.SetActive(false);
+                }
+            }
         }
 
         public void Clear()
         {
-            DestroySpawned();
+            DestroyPool(_pedestals);
+            DestroyPool(_blocks);
+            _activePedestalCount = 0;
             _board = null;
         }
 
-        private void RebuildVisuals()
+        private void EnsurePedestals()
         {
-            DestroySpawned();
             if (_board == null)
             {
                 return;
             }
 
             int stackCount = _board.StackCount;
-            float halfW = (stackCount - 1) * _columnSpacing * 0.5f;
-            float stepY = _blockSize.y + _blockGapY;
-
-            for (int col = 0; col < stackCount; col++)
+            while (_pedestals.Count < stackCount)
             {
-                float x = col * _columnSpacing - halfW;
                 GameObject pedestal = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                pedestal.name = $"StackBase_{col}";
+                pedestal.name = $"StackBase_{_pedestals.Count}";
                 pedestal.transform.SetParent(transform, false);
-                pedestal.transform.localPosition = new Vector3(x, -0.1f, 0f);
-                pedestal.transform.localScale = new Vector3(_blockSize.x * 1.15f, 0.16f, _blockSize.z * 1.15f);
-                ApplyColor(pedestal.GetComponent<MeshRenderer>(), _baseColor);
-                _spawned.Add(pedestal);
+                _pedestals.Add(pedestal.GetComponent<MeshRenderer>());
+            }
 
-                IReadOnlyList<int> blocks = _board.GetStack(col);
-                for (int row = 0; row < blocks.Count; row++)
+            float halfW = (stackCount - 1) * _columnSpacing * 0.5f;
+            Vector3 pedestalScale = new Vector3(_blockSize.x * 1.15f, 0.16f, _blockSize.z * 1.15f);
+            for (int col = 0; col < _pedestals.Count; col++)
+            {
+                MeshRenderer pedestal = _pedestals[col];
+                bool active = col < stackCount;
+                if (pedestal.gameObject.activeSelf != active)
                 {
-                    GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    cube.name = $"Block_{col}_{row}";
-                    cube.transform.SetParent(transform, false);
-                    cube.transform.localPosition = new Vector3(x, _blockSize.y * 0.5f + row * stepY, 0f);
-                    cube.transform.localScale = _blockSize;
-                    ApplyColor(cube.GetComponent<MeshRenderer>(), ResolveColor(blocks[row]));
-                    _spawned.Add(cube);
+                    pedestal.gameObject.SetActive(active);
+                }
+
+                if (active)
+                {
+                    float x = col * _columnSpacing - halfW;
+                    pedestal.transform.localPosition = new Vector3(x, -0.1f, 0f);
+                    pedestal.transform.localScale = pedestalScale;
+                    ApplyColor(pedestal, _baseColor);
                 }
             }
+
+            _activePedestalCount = stackCount;
+        }
+
+        private MeshRenderer GetOrCreateBlock(int index)
+        {
+            if (index < _blocks.Count)
+            {
+                return _blocks[index];
+            }
+
+            GameObject cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            cube.name = $"Block_{index}";
+            cube.transform.SetParent(transform, false);
+            MeshRenderer renderer = cube.GetComponent<MeshRenderer>();
+            _blocks.Add(renderer);
+            return renderer;
         }
 
         private void FitCamera()
@@ -104,17 +160,17 @@ namespace PuzzleKit.Demo3D
             _viewportFitter.Fit(bounds);
         }
 
-        private void DestroySpawned()
+        private static void DestroyPool(List<MeshRenderer> pool)
         {
-            for (int i = 0; i < _spawned.Count; i++)
+            for (int i = 0; i < pool.Count; i++)
             {
-                if (_spawned[i] != null)
+                if (pool[i] != null)
                 {
-                    Destroy(_spawned[i]);
+                    Destroy(pool[i].gameObject);
                 }
             }
 
-            _spawned.Clear();
+            pool.Clear();
         }
 
         private void ApplyColor(MeshRenderer renderer, Color color)

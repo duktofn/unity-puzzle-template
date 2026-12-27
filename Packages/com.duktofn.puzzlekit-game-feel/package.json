@@ -1,0 +1,15 @@
+{
+  "name": "com.duktofn.puzzlekit-game-feel",
+  "version": "0.3.0",
+  "displayName": "PuzzleKit Game Feel",
+  "description": "UI game feel presets, PrimeTween animation helpers, and pooled currency fly and scatter FX for PuzzleKit games.",
+  "unity": "6000.7",
+  "author": {
+    "name": "PuzzleKit"
+  },
+  "dependencies": {
+    "com.duktofn.puzzlekit-core": "0.3.0",
+    "com.kyrylokuzyk.primetween": "1.5.3",
+    "com.unity.ugui": "2.7.0"
+  }
+}

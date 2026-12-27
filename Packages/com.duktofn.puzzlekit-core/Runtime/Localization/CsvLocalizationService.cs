@@ -4,7 +4,7 @@ using System.Text;
 
 namespace PuzzleKit.Core
 {
-    public sealed class CsvLocalizationService : ILocalizationService
+    public sealed class CsvLocalizationService : ILocalizationService, IDisposable
     {
         private readonly string _defaultLocale;
         private readonly ISaveService _saveService;
@@ -34,15 +34,43 @@ namespace PuzzleKit.Core
                 }
             }
 
-            string savedLocale = _saveService?.State?.settings?.localeCode;
-            CurrentLocale = !string.IsNullOrWhiteSpace(savedLocale) && _tables.ContainsKey(savedLocale)
-                ? savedLocale
-                : _defaultLocale;
+            CurrentLocale = _defaultLocale;
+            SyncFromSave();
+
+            if (_saveService != null)
+            {
+                _saveService.StateReloaded += SyncFromSave;
+            }
         }
 
         public string CurrentLocale { get; private set; }
         public IReadOnlyList<string> SupportedLocales => _supportedLocales;
         public event Action LocaleChanged;
+
+        public void SyncFromSave()
+        {
+            string savedLocale = _saveService?.State?.settings?.localeCode;
+            string targetLocale = !string.IsNullOrWhiteSpace(savedLocale) &&
+                                  (_supportedLocales.Count == 0 || _tables.ContainsKey(savedLocale))
+                ? savedLocale
+                : _defaultLocale;
+
+            if (string.Equals(CurrentLocale, targetLocale, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
+            CurrentLocale = targetLocale;
+            LocaleChanged?.Invoke();
+        }
+
+        public void Dispose()
+        {
+            if (_saveService != null)
+            {
+                _saveService.StateReloaded -= SyncFromSave;
+            }
+        }
 
         public void LoadCsv(string csvText)
         {
@@ -213,7 +241,7 @@ namespace PuzzleKit.Core
                 }
                 else
                 {
-                    if (c == '"')
+                    if (c == '"' && field.Length == 0)
                     {
                         inQuotes = true;
                     }

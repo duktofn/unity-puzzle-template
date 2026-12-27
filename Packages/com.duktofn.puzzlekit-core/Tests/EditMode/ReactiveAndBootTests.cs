@@ -7,6 +7,7 @@ using Cysharp.Threading.Tasks;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
+using VContainer;
 
 namespace PuzzleKit.Core.Tests.EditMode
 {
@@ -88,6 +89,83 @@ namespace PuzzleKit.Core.Tests.EditMode
             sub.Dispose();
             prop.SetValue(3);
             Assert.AreEqual(2, lastValue);
+        }
+
+        [Test]
+        public void ObservableProperty_ReentrantSetValue_AbortsStaleOuterNotification()
+        {
+            using var prop = new ObservableProperty<int>(0);
+            var secondListenerValues = new List<int>();
+
+            using IDisposable first = prop.Subscribe(v =>
+            {
+                if (v == 1)
+                {
+                    prop.SetValue(2);
+                }
+            }, notifyImmediately: false);
+
+            using IDisposable second = prop.Subscribe(v => secondListenerValues.Add(v), notifyImmediately: false);
+
+            prop.SetValue(1);
+
+            CollectionAssert.AreEqual(new[] { 2 }, secondListenerValues);
+            Assert.AreEqual(2, prop.Value);
+        }
+
+        [Test]
+        public void ObservableProperty_ImmediateSubscribeThrows_UnsubscribesListener()
+        {
+            using var prop = new ObservableProperty<int>(5);
+            int calls = 0;
+
+            Assert.Throws<InvalidOperationException>(() =>
+            {
+                prop.Subscribe(_ =>
+                {
+                    calls++;
+                    throw new InvalidOperationException("boom");
+                }, notifyImmediately: true);
+            });
+
+            prop.SetValue(10);
+            Assert.AreEqual(1, calls);
+        }
+
+        [Test]
+        public void MessageBus_UnsubscribeDuringPublish_SkipsRemovedHandler()
+        {
+            using var bus = new MessageBus();
+            IDisposable secondSub = null;
+            int secondCalls = 0;
+
+            using IDisposable firstSub = bus.Subscribe<TestMessage>(_ => secondSub?.Dispose());
+            secondSub = bus.Subscribe<TestMessage>(_ => secondCalls++);
+
+            bus.Publish(new TestMessage(1));
+
+            Assert.AreEqual(0, secondCalls);
+        }
+
+        [Test]
+        public void HomeScope_NullPopupPriorityConfig_ResolvesHomePopupQueue()
+        {
+            var go = new GameObject("TestHomeScope");
+            _createdObjects.Add(go);
+            HomeScope scope = go.AddComponent<HomeScope>();
+            scope.Build();
+
+            try
+            {
+                HomePopupQueue queue = scope.Container.Resolve<HomePopupQueue>();
+                Assert.IsNotNull(queue);
+                Assert.IsTrue(queue.Enqueue("daily", _ => UniTask.CompletedTask));
+                Assert.AreEqual(1, queue.PendingCount);
+            }
+            finally
+            {
+                scope.DisposeCore();
+            }
         }
 
         [Test]
@@ -284,6 +362,7 @@ namespace PuzzleKit.Core.Tests.EditMode
         {
             public bool IsLoaded { get; }
             public PlayerSaveState State { get; }
+            public event Action StateReloaded { add { } remove { } }
 
             public StubSaveService(bool isLoaded, int currentLevelIndex)
             {
@@ -292,11 +371,18 @@ namespace PuzzleKit.Core.Tests.EditMode
             }
 
             public UniTask LoadAsync(CancellationToken ct) => UniTask.CompletedTask;
-            public UniTask SaveAsync(SaveReason reason, CancellationToken ct) => UniTask.CompletedTask;
+            public UniTask<bool> SaveAsync(SaveReason reason, CancellationToken ct) => UniTask.FromResult(true);
+            public bool SaveImmediate(SaveReason reason) => true;
+            public IDisposable BeginSaveBatch(bool autoSaveOnDispose = true) => new DummyDisposable();
             public void RegisterSection(ISaveSection section) { }
             public void UnregisterSection(string sectionKey) { }
             public void RequestDebouncedSave(SaveReason reason) { }
             public void WipeAll() { }
+
+            private sealed class DummyDisposable : IDisposable
+            {
+                public void Dispose() { }
+            }
         }
     }
 }

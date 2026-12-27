@@ -49,7 +49,8 @@ namespace PuzzleKit.Core
 
                 if (deal.isPersonalCountdown)
                 {
-                    if (saveState == null ||
+                    if (!isVerified ||
+                        saveState == null ||
                         deal.personalDurationHours <= 0f ||
                         !TryParseUtc(saveState.unlockedUtc, out var unlockedUtc))
                     {
@@ -94,7 +95,8 @@ namespace PuzzleKit.Core
 
         public bool TryUnlockPersonalDeal(string dealId)
         {
-            if (string.IsNullOrEmpty(dealId) ||
+            if (!_timeService.IsTimeVerified ||
+                string.IsNullOrEmpty(dealId) ||
                 _config == null ||
                 !_config.TryGetDeal(dealId, out var deal) ||
                 !deal.isPersonalCountdown ||
@@ -107,7 +109,7 @@ namespace PuzzleKit.Core
             var savedDeals = _saveService.State.activeDeals;
             if (savedDeals.TryGetValue(dealId, out var existing) &&
                 existing != null &&
-                !string.IsNullOrEmpty(existing.unlockedUtc))
+                (existing.claimed || !string.IsNullOrEmpty(existing.unlockedUtc)))
             {
                 return false;
             }

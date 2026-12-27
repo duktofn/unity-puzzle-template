@@ -14,6 +14,7 @@ namespace PuzzleKit.Core
         private readonly IInventoryService _inventoryService;
         private readonly IMessageBus _messageBus;
         private readonly IAnalyticsService _analytics;
+        private readonly HashSet<string> _inFlightTransactionIds = new HashSet<string>(StringComparer.Ordinal);
 
         public PurchaseProcessor(
             IapConfig config,
@@ -40,6 +41,29 @@ namespace PuzzleKit.Core
                    owned;
         }
 
+        public void RestoreEntitlement(string productId)
+        {
+            if (string.IsNullOrEmpty(productId))
+            {
+                return;
+            }
+
+            IapProductDefinition product = _config != null ? _config.FindProduct(productId) : null;
+            if (product != null && product.isConsumable && !product.isRemoveAds)
+            {
+                return;
+            }
+
+            if (_saveService.State.entitlements.TryGetValue(productId, out bool owned) && owned)
+            {
+                return;
+            }
+
+            _saveService.State.entitlements[productId] = true;
+            _messageBus.Publish(new EntitlementChangedMessage(productId, true));
+            _saveService.RequestDebouncedSave(SaveReason.Transaction);
+        }
+
         public async UniTask<PurchaseStatus> ProcessPurchaseAsync(
             string productId,
             string transactionId,
@@ -52,65 +76,175 @@ namespace PuzzleKit.Core
                 return PurchaseStatus.Failed;
             }
 
-            if (_saveService.State.processedTransactionIds.Contains(transactionId))
-            {
-                if (confirmCallback != null)
-                {
-                    await confirmCallback();
-                }
-
-                return PurchaseStatus.AlreadyOwned;
-            }
-
-            bool isValid = await _receiptValidator.ValidateAsync(productId, transactionId, receipt, ct);
-            if (!isValid)
-            {
-                return PurchaseStatus.ValidationFailed;
-            }
-
-            IapProductDefinition product = _config.FindProduct(productId);
-            if (product == null)
+            if (!_inFlightTransactionIds.Add(transactionId))
             {
                 return PurchaseStatus.Failed;
             }
 
-            string source = $"iap:{productId}";
-            for (int i = 0; i < product.grants.Count; i++)
+            try
             {
-                RewardGrant grant = product.grants[i];
-                if (grant.isCurrency)
+                if (_saveService.State.processedTransactionIds.Contains(transactionId))
                 {
-                    _economyService.Grant(grant.targetId, grant.amount, source);
+                    if (confirmCallback != null)
+                    {
+                        try
+                        {
+                            await confirmCallback();
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+
+                    return PurchaseStatus.AlreadyOwned;
                 }
-                else
+
+                bool isValid = await _receiptValidator.ValidateAsync(productId, transactionId, receipt, ct);
+                if (!isValid)
                 {
-                    _inventoryService.Add(grant.targetId, grant.amount, source);
+                    return PurchaseStatus.ValidationFailed;
                 }
-            }
 
-            if (!product.isConsumable || product.isRemoveAds)
-            {
-                _saveService.State.entitlements[productId] = true;
-                _messageBus.Publish(new EntitlementChangedMessage(productId, true));
-            }
-
-            _saveService.State.processedTransactionIds.Add(transactionId);
-            await _saveService.SaveAsync(SaveReason.Transaction, ct);
-
-            if (confirmCallback != null)
-            {
-                await confirmCallback();
-            }
-
-            _analytics.Track(
-                "iap_purchase",
-                new Dictionary<string, object>
+                IapProductDefinition product = _config.FindProduct(productId);
+                if (product == null)
                 {
-                    { "product_id", productId },
-                    { "transaction_id", transactionId }
-                });
+                    return PurchaseStatus.Failed;
+                }
 
-            return PurchaseStatus.Succeeded;
+                Dictionary<string, long> priorCurrencies = null;
+                Dictionary<string, int> priorItems = null;
+                for (int i = 0; i < product.grants.Count; i++)
+                {
+                    RewardGrant grant = product.grants[i];
+                    if (string.IsNullOrEmpty(grant.targetId))
+                    {
+                        continue;
+                    }
+
+                    if (grant.isCurrency)
+                    {
+                        priorCurrencies ??= new Dictionary<string, long>(StringComparer.Ordinal);
+                        if (!priorCurrencies.ContainsKey(grant.targetId))
+                        {
+                            priorCurrencies[grant.targetId] = _economyService.GetBalance(grant.targetId);
+                        }
+                    }
+                    else
+                    {
+                        priorItems ??= new Dictionary<string, int>(StringComparer.Ordinal);
+                        if (!priorItems.ContainsKey(grant.targetId))
+                        {
+                            priorItems[grant.targetId] = _inventoryService.GetCount(grant.targetId);
+                        }
+                    }
+                }
+
+                bool hadEntitlementKey = _saveService.State.entitlements.TryGetValue(productId, out bool prevEntitlement);
+
+                bool grantedEntitlement = false;
+                using (_saveService.BeginSaveBatch(autoSaveOnDispose: false))
+                {
+                    string source = $"iap:{productId}";
+                    for (int i = 0; i < product.grants.Count; i++)
+                    {
+                        RewardGrant grant = product.grants[i];
+                        if (grant.isCurrency)
+                        {
+                            _economyService.Grant(grant.targetId, grant.amount, source);
+                        }
+                        else
+                        {
+                            _inventoryService.Add(grant.targetId, grant.amount, source);
+                        }
+                    }
+
+                    if (!product.isConsumable || product.isRemoveAds)
+                    {
+                        _saveService.State.entitlements[productId] = true;
+                        grantedEntitlement = true;
+                    }
+
+                    _saveService.State.processedTransactionIds.Add(transactionId);
+                }
+
+                bool saved;
+                try
+                {
+                    saved = await _saveService.SaveAsync(SaveReason.Transaction, CancellationToken.None);
+                }
+                catch (Exception)
+                {
+                    saved = false;
+                }
+
+                if (!saved)
+                {
+                    using (_saveService.BeginSaveBatch(autoSaveOnDispose: false))
+                    {
+                        if (priorCurrencies != null)
+                        {
+                            foreach (KeyValuePair<string, long> entry in priorCurrencies)
+                            {
+                                _economyService.SetBalance(entry.Key, entry.Value, "iap_rollback");
+                            }
+                        }
+
+                        if (priorItems != null)
+                        {
+                            foreach (KeyValuePair<string, int> entry in priorItems)
+                            {
+                                _inventoryService.SetCount(entry.Key, entry.Value, "iap_rollback");
+                            }
+                        }
+
+                        if (grantedEntitlement)
+                        {
+                            if (hadEntitlementKey)
+                            {
+                                _saveService.State.entitlements[productId] = prevEntitlement;
+                            }
+                            else
+                            {
+                                _saveService.State.entitlements.Remove(productId);
+                            }
+                        }
+
+                        _saveService.State.processedTransactionIds.Remove(transactionId);
+                    }
+
+                    return PurchaseStatus.Failed;
+                }
+
+                if (grantedEntitlement)
+                {
+                    _messageBus.Publish(new EntitlementChangedMessage(productId, true));
+                }
+
+                _analytics.Track(
+                    "iap_purchase",
+                    new Dictionary<string, object>
+                    {
+                        { "product_id", productId },
+                        { "transaction_id", transactionId }
+                    });
+
+                if (confirmCallback != null)
+                {
+                    try
+                    {
+                        await confirmCallback();
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
+
+                return PurchaseStatus.Succeeded;
+            }
+            finally
+            {
+                _inFlightTransactionIds.Remove(transactionId);
+            }
         }
     }
 }

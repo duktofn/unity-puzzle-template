@@ -107,15 +107,5 @@ namespace PuzzleKit.Core
                 owner?.RemovePopup(_id);
             }
         }
-
-        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-        private sealed class NoOpDisposable : IDisposable
-        {
-            public static readonly NoOpDisposable Instance = new NoOpDisposable();
-
-            public void Dispose()
-            {
-            }
-        }
     }
 }

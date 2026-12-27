@@ -50,8 +50,12 @@ namespace PuzzleKit.Core
             _lastScreenSize = new Vector2Int(width, height);
             _lastOrientation = orientation;
 
-            Vector2 anchorMin = new Vector2(safeArea.x / width, safeArea.y / height);
-            Vector2 anchorMax = new Vector2((safeArea.x + safeArea.width) / width, (safeArea.y + safeArea.height) / height);
+            Vector2 anchorMin = new Vector2(
+                Mathf.Clamp01(safeArea.x / width),
+                Mathf.Clamp01(safeArea.y / height));
+            Vector2 anchorMax = new Vector2(
+                Mathf.Clamp01((safeArea.x + safeArea.width) / width),
+                Mathf.Clamp01((safeArea.y + safeArea.height) / height));
 
             _rectTransform.anchorMin = anchorMin;
             _rectTransform.anchorMax = anchorMax;

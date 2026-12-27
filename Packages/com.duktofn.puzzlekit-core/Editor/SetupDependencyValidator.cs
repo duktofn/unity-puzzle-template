@@ -8,22 +8,31 @@ using UnityEngine;
 
 namespace PuzzleKit.Core.Editor
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public static class SetupDependencyValidator
     {
+        private const string GuidPrefix = "GUID:";
+
         private static readonly string[] RequiredPackages =
         {
             "com.cysharp.unitask",
             "jp.hadashikick.vcontainer",
-            "com.kyrylokuzyk.primetween"
+            "com.unity.ugui",
+            "com.unity.inputsystem"
         };
 
-        private const string RequiredScopedRegistryScope = "com.kyrylokuzyk";
-
-        private static readonly string[] ForbiddenCoreReferenceTokens =
+        private static readonly HashSet<string> AllowedCoreRuntimeReferences = new HashSet<string>(StringComparer.Ordinal)
         {
-            "Demo",
-            "Game",
-            "Adapters"
+            "UniTask",
+            "VContainer",
+            "Unity.TextMeshPro",
+            "Unity.InputSystem"
+        };
+
+        private static readonly HashSet<string> AllowedCoreEditorReferences = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "PuzzleKit.Core.Runtime",
+            "VContainer"
         };
 
         public static List<ValidationIssue> ValidateManifestJson(string manifestJson)
@@ -63,82 +72,29 @@ namespace PuzzleKit.Core.Editor
                 }
             }
 
-            bool hasScope = false;
-            JArray scopedRegistries = root["scopedRegistries"] as JArray;
-            if (scopedRegistries != null)
-            {
-                for (int i = 0; i < scopedRegistries.Count && !hasScope; i++)
-                {
-                    JArray scopes = scopedRegistries[i]?["scopes"] as JArray;
-                    if (scopes == null)
-                    {
-                        continue;
-                    }
-
-                    for (int j = 0; j < scopes.Count; j++)
-                    {
-                        if (string.Equals(scopes[j]?.Value<string>(), RequiredScopedRegistryScope, StringComparison.Ordinal))
-                        {
-                            hasScope = true;
-                            break;
-                        }
-                    }
-                }
-            }
-
-            if (!hasScope)
-            {
-                issues.Add(new ValidationIssue(true, "ScopedRegistries", $"Missing '{RequiredScopedRegistryScope}' scope in manifest.json scopedRegistries."));
-            }
-
             return issues;
         }
 
-        public static List<ValidationIssue> ValidateCoreAsmdefJson(string coreAsmdefJson)
+        public static List<ValidationIssue> ValidateCoreAsmdefJson(
+            string coreAsmdefJson,
+            Func<string, string> guidToAssemblyNameResolver = null)
         {
-            List<ValidationIssue> issues = new List<ValidationIssue>();
-            if (string.IsNullOrWhiteSpace(coreAsmdefJson))
-            {
-                issues.Add(new ValidationIssue(true, "CoreBoundary", "Core asmdef JSON is empty."));
-                return issues;
-            }
+            return ValidateAsmdefJson(
+                coreAsmdefJson,
+                AllowedCoreRuntimeReferences,
+                "PuzzleKit.Core.Runtime",
+                guidToAssemblyNameResolver);
+        }
 
-            JObject root;
-            try
-            {
-                root = JObject.Parse(coreAsmdefJson);
-            }
-            catch (JsonException ex)
-            {
-                issues.Add(new ValidationIssue(true, "CoreBoundary", $"Core asmdef is invalid JSON: {ex.Message}"));
-                return issues;
-            }
-
-            JArray references = root["references"] as JArray;
-            if (references == null)
-            {
-                return issues;
-            }
-
-            for (int i = 0; i < references.Count; i++)
-            {
-                string referenceName = references[i]?.Value<string>();
-                if (string.IsNullOrEmpty(referenceName))
-                {
-                    continue;
-                }
-
-                for (int j = 0; j < ForbiddenCoreReferenceTokens.Length; j++)
-                {
-                    if (referenceName.IndexOf(ForbiddenCoreReferenceTokens[j], StringComparison.OrdinalIgnoreCase) >= 0)
-                    {
-                        issues.Add(new ValidationIssue(true, "CoreBoundary", $"PuzzleKit.Core must not reference '{referenceName}'."));
-                        break;
-                    }
-                }
-            }
-
-            return issues;
+        public static List<ValidationIssue> ValidateCoreEditorAsmdefJson(
+            string editorAsmdefJson,
+            Func<string, string> guidToAssemblyNameResolver = null)
+        {
+            return ValidateAsmdefJson(
+                editorAsmdefJson,
+                AllowedCoreEditorReferences,
+                "PuzzleKit.Core.Editor",
+                guidToAssemblyNameResolver);
         }
 
         public static List<ValidationIssue> ValidateProject()
@@ -155,18 +111,29 @@ namespace PuzzleKit.Core.Editor
                 issues.Add(new ValidationIssue(true, "Dependencies", $"manifest.json not found at '{manifestPath}'."));
             }
 
-            string coreAsmdefPath = ResolveCoreAsmdefPath();
-            if (!string.IsNullOrEmpty(coreAsmdefPath) && File.Exists(coreAsmdefPath))
+            string coreRuntimeAsmdefPath = ResolveCorePackageFilePath("Runtime", "PuzzleKit.Core.Runtime.asmdef");
+            if (!string.IsNullOrEmpty(coreRuntimeAsmdefPath) && File.Exists(coreRuntimeAsmdefPath))
             {
-                issues.AddRange(ValidateCoreAsmdefJson(File.ReadAllText(coreAsmdefPath)));
+                issues.AddRange(ValidateCoreAsmdefJson(File.ReadAllText(coreRuntimeAsmdefPath), ResolveAsmdefNameByGuid));
             }
             else
             {
                 issues.Add(new ValidationIssue(true, "CoreBoundary", "PuzzleKit.Core.Runtime.asmdef could not be located."));
             }
 
+            string coreEditorAsmdefPath = ResolveCorePackageFilePath("Editor", "PuzzleKit.Core.Editor.asmdef");
+            if (!string.IsNullOrEmpty(coreEditorAsmdefPath) && File.Exists(coreEditorAsmdefPath))
+            {
+                issues.AddRange(ValidateCoreEditorAsmdefJson(File.ReadAllText(coreEditorAsmdefPath), ResolveAsmdefNameByGuid));
+            }
+            else
+            {
+                issues.Add(new ValidationIssue(true, "CoreBoundary", "PuzzleKit.Core.Editor.asmdef could not be located."));
+            }
+
             CheckDuplicateIds<CurrencyConfig>("CurrencyConfig", c => ExtractIds(c.Currencies, x => x.id), issues);
             CheckDuplicateIds<ShopConfig>("ShopConfig", c => ExtractIds(c.Bundles, x => x.id), issues);
+            CheckDuplicateIds<InventoryConfig>("InventoryConfig", c => ExtractIds(c.Items, x => x.id), issues);
             CheckDuplicateIds<IapConfig>("IapConfig", c => ExtractIds(c.products, x => x.productId), issues);
             CheckDuplicateIds<AdsConfig>("AdsConfig", c => ExtractIds(c.rewardedPlacements, x => x.placementId), issues);
             CheckDuplicateIds<EventDealConfig>("EventDealConfig", c => ExtractIds(c.Deals, x => x.id), issues);
@@ -175,12 +142,114 @@ namespace PuzzleKit.Core.Editor
             return issues;
         }
 
-        private static string ResolveCoreAsmdefPath()
+        private static List<ValidationIssue> ValidateAsmdefJson(
+            string asmdefJson,
+            HashSet<string> allowedReferences,
+            string assemblyLabel,
+            Func<string, string> guidToAssemblyNameResolver)
+        {
+            List<ValidationIssue> issues = new List<ValidationIssue>();
+            if (string.IsNullOrWhiteSpace(asmdefJson))
+            {
+                issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} asmdef JSON is empty."));
+                return issues;
+            }
+
+            JObject root;
+            try
+            {
+                root = JObject.Parse(asmdefJson);
+            }
+            catch (JsonException ex)
+            {
+                issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} asmdef is invalid JSON: {ex.Message}"));
+                return issues;
+            }
+
+            JArray references = root["references"] as JArray;
+            if (references != null)
+            {
+                for (int i = 0; i < references.Count; i++)
+                {
+                    string referenceName = references[i]?.Value<string>();
+                    if (string.IsNullOrEmpty(referenceName))
+                    {
+                        continue;
+                    }
+
+                    if (referenceName.StartsWith(GuidPrefix, StringComparison.OrdinalIgnoreCase))
+                    {
+                        string guid = referenceName.Substring(GuidPrefix.Length).Trim();
+                        string resolvedName = guidToAssemblyNameResolver != null && guid.Length > 0
+                            ? guidToAssemblyNameResolver(guid)
+                            : null;
+                        if (string.IsNullOrEmpty(resolvedName))
+                        {
+                            issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} must not use unresolved GUID reference '{referenceName}'."));
+                        }
+                        else if (!allowedReferences.Contains(resolvedName))
+                        {
+                            issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} must not reference '{resolvedName}' ({referenceName})."));
+                        }
+
+                        continue;
+                    }
+
+                    if (!allowedReferences.Contains(referenceName))
+                    {
+                        issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} must not reference '{referenceName}'."));
+                    }
+                }
+            }
+
+            JArray precompiledReferences = root["precompiledReferences"] as JArray;
+            if (precompiledReferences != null)
+            {
+                for (int i = 0; i < precompiledReferences.Count; i++)
+                {
+                    string precompiled = precompiledReferences[i]?.Value<string>();
+                    if (!string.IsNullOrWhiteSpace(precompiled))
+                    {
+                        issues.Add(new ValidationIssue(true, "CoreBoundary", $"{assemblyLabel} must not declare unexpected precompiledReference '{precompiled}'."));
+                    }
+                }
+            }
+
+            return issues;
+        }
+
+        public static string ResolveAsmdefNameByGuid(string guid)
+        {
+            string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+            if (string.IsNullOrEmpty(assetPath))
+            {
+                return null;
+            }
+
+            UnityEditorInternal.AssemblyDefinitionAsset asset =
+                AssetDatabase.LoadAssetAtPath<UnityEditorInternal.AssemblyDefinitionAsset>(assetPath);
+            if (asset == null || string.IsNullOrEmpty(asset.text))
+            {
+                return null;
+            }
+
+            try
+            {
+                JObject root = JObject.Parse(asset.text);
+                return root["name"]?.Value<string>();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        private static string ResolveCorePackageFilePath(string folder, string fileName)
         {
             UnityEditor.PackageManager.PackageInfo packageInfo = UnityEditor.PackageManager.PackageInfo.FindForAssembly(typeof(LevelManifest).Assembly);
             if (packageInfo != null && !string.IsNullOrEmpty(packageInfo.resolvedPath))
             {
-                string resolved = Path.Combine(packageInfo.resolvedPath, "Runtime", "PuzzleKit.Core.Runtime.asmdef");
+                string resolved = Path.Combine(packageInfo.resolvedPath, folder, fileName);
                 if (File.Exists(resolved))
                 {
                     return resolved;
@@ -189,8 +258,8 @@ namespace PuzzleKit.Core.Editor
 
             string[] fallbackCandidates =
             {
-                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages", "com.duktofn.puzzlekit-core", "Runtime", "PuzzleKit.Core.Runtime.asmdef")),
-                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Packages", "com.duktofn.puzzlekit-core", "Runtime", "PuzzleKit.Core.Runtime.asmdef"))
+                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "Packages", "com.duktofn.puzzlekit-core", folder, fileName)),
+                Path.GetFullPath(Path.Combine(Application.dataPath, "..", "..", "Packages", "com.duktofn.puzzlekit-core", folder, fileName))
             };
 
             for (int i = 0; i < fallbackCandidates.Length; i++)
@@ -226,7 +295,6 @@ namespace PuzzleKit.Core.Editor
             List<ValidationIssue> issues) where TConfig : ScriptableObject
         {
             string[] guids = AssetDatabase.FindAssets($"t:{typeof(TConfig).Name}");
-            HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
 
             for (int i = 0; i < guids.Length; i++)
             {
@@ -237,6 +305,7 @@ namespace PuzzleKit.Core.Editor
                     continue;
                 }
 
+                HashSet<string> seen = new HashSet<string>(StringComparer.Ordinal);
                 foreach (string id in idExtractor(config))
                 {
                     if (string.IsNullOrWhiteSpace(id))

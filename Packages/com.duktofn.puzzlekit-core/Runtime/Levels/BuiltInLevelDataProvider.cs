@@ -57,9 +57,10 @@ namespace PuzzleKit.Core
 
         private async UniTask<string> ReadTextAsync(string relativePath, CancellationToken ct)
         {
+            string normalizedPath = relativePath.Replace('\\', '/').TrimStart('/');
             if (_rootDirectory.Contains("://"))
             {
-                string url = $"{_rootDirectory.TrimEnd('/')}/{relativePath.TrimStart('/')}";
+                string url = $"{_rootDirectory.TrimEnd('/')}/{normalizedPath}";
                 using UnityWebRequest request = UnityWebRequest.Get(url);
                 await request.SendWebRequest().WithCancellation(ct);
                 if (request.result != UnityWebRequest.Result.Success)
@@ -70,7 +71,7 @@ namespace PuzzleKit.Core
                 return request.downloadHandler.text;
             }
 
-            string fullPath = Path.Combine(_rootDirectory, relativePath);
+            string fullPath = Path.Combine(_rootDirectory, normalizedPath);
             return await File.ReadAllTextAsync(fullPath, ct);
         }
 

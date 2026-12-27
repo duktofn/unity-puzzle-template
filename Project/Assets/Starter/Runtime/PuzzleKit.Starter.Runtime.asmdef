@@ -3,6 +3,7 @@
   "rootNamespace": "PuzzleKit.Starter",
   "references": [
     "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameFeel.Runtime",
     "UniTask",
     "PrimeTween.Runtime",
     "Unity.TextMeshPro",

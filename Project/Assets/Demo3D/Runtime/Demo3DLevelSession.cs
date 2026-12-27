@@ -55,6 +55,8 @@ namespace PuzzleKit.Demo3D
             {
                 _boardView.Bind(Board);
             }
+
+            EvaluateCompletion();
         }
 
         public void Pause()
@@ -161,11 +163,26 @@ namespace PuzzleKit.Demo3D
             }
 
             _revivesUsed++;
+            bool addedStack = false;
+            if (!Board.HasAnyLegalMove())
+            {
+                addedStack = Board.TryAddExtraStack();
+            }
+
             Board.GrantExtraMoves(ReviveExtraMoves);
             _isCompleted = false;
             _isPlaying = true;
             _isPaused = false;
-            NotifyBoardChanged();
+            if (addedStack && _boardView != null)
+            {
+                _boardView.Bind(Board);
+                BoardChanged?.Invoke();
+            }
+            else
+            {
+                NotifyBoardChanged();
+            }
+
             return UniTask.FromResult(true);
         }
 
@@ -210,7 +227,10 @@ namespace PuzzleKit.Demo3D
             _isCompleted = true;
             _isPlaying = false;
             float duration = Mathf.Max(0f, Time.realtimeSinceStartup - _startTime);
-            Completed?.Invoke(new LevelOutcome(Board.IsWon, Board.MovesUsed, duration, _boostersUsed));
+            Dictionary<string, int> boostersSnapshot = _boostersUsed.Count > 0
+                ? new Dictionary<string, int>(_boostersUsed, StringComparer.Ordinal)
+                : null;
+            Completed?.Invoke(new LevelOutcome(Board.IsWon, Board.MovesUsed, duration, boostersSnapshot));
         }
 
         private void RecordBoosterUse(string boosterId)

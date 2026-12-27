@@ -16,9 +16,13 @@ namespace PuzzleKit.Adapters.UnityIAP
 
         private StoreController _store;
         private UniTaskCompletionSource<bool> _productsFetchedTcs;
-        private UniTaskCompletionSource<Orders> _purchasesFetchedTcs;
+        private UniTaskCompletionSource<(bool success, string error)> _restoreCallTcs;
+        private UniTaskCompletionSource<(Orders orders, string error)> _purchasesFetchedTcs;
         private UniTaskCompletionSource<PurchaseResult> _pendingPurchaseTcs;
         private string _pendingPurchaseProductId;
+        private bool _eventsSubscribed;
+        private bool _pendingOrderAwaitingStatus;
+        private Order _syncConfirmedOrder;
         private bool _isInitialized;
         private bool _disposed;
 
@@ -42,28 +46,59 @@ namespace PuzzleKit.Adapters.UnityIAP
 
             await _store.Connect().AsUniTask().AttachExternalCancellation(ct);
 
-            List<ProductDefinition> definitions = BuildProductDefinitions();
-            _productsFetchedTcs = new UniTaskCompletionSource<bool>();
-            _store.FetchProducts(definitions);
-            bool productsLoaded = await _productsFetchedTcs.Task.AttachExternalCancellation(ct);
-            _productsFetchedTcs = null;
-
-            if (!productsLoaded)
+            if (!IsStoreConnected())
             {
                 return;
             }
 
-            _purchasesFetchedTcs = new UniTaskCompletionSource<Orders>();
-            _store.FetchPurchases();
-            Orders initialOrders = await _purchasesFetchedTcs.Task.AttachExternalCancellation(ct);
-            _purchasesFetchedTcs = null;
-
-            if (initialOrders != null)
+            List<ProductDefinition> definitions = BuildProductDefinitions();
+            _productsFetchedTcs = new UniTaskCompletionSource<bool>();
+            bool productsLoaded;
+            try
             {
-                await ProcessOrdersAsync(initialOrders, ct);
+                _store.FetchProducts(definitions);
+                productsLoaded = await _productsFetchedTcs.Task.AttachExternalCancellation(ct);
+            }
+            finally
+            {
+                _productsFetchedTcs = null;
             }
 
-            _isInitialized = true;
+            if (!productsLoaded || !IsStoreConnected())
+            {
+                return;
+            }
+
+            _store.ProcessPendingOrdersOnPurchasesFetched(false);
+
+            _purchasesFetchedTcs = new UniTaskCompletionSource<(Orders orders, string error)>();
+            (Orders orders, string error) fetchResult;
+            try
+            {
+                _store.FetchPurchases();
+                fetchResult = await _purchasesFetchedTcs.Task.AttachExternalCancellation(ct);
+            }
+            finally
+            {
+                _purchasesFetchedTcs = null;
+            }
+
+            if (!IsStoreConnected())
+            {
+                return;
+            }
+
+            if (fetchResult.orders == null)
+            {
+                return;
+            }
+
+            await ProcessOrdersAsync(fetchResult.orders, ct);
+
+            if (IsStoreConnected())
+            {
+                _isInitialized = true;
+            }
         }
 
         public ProductInfo GetProduct(string productId)
@@ -101,12 +136,17 @@ namespace PuzzleKit.Adapters.UnityIAP
 
         public async UniTask<PurchaseResult> PurchaseAsync(string productId, CancellationToken ct)
         {
+            if (ct.IsCancellationRequested)
+            {
+                return new PurchaseResult(PurchaseStatus.Canceled, productId, null, "Canceled");
+            }
+
             if (!_isInitialized)
             {
                 return new PurchaseResult(PurchaseStatus.Failed, productId, null, "Store not initialized");
             }
 
-            if (!_productsById.TryGetValue(productId, out Product product) || !product.availableToPurchase)
+            if (string.IsNullOrEmpty(productId) || !_productsById.TryGetValue(productId, out Product product) || !product.availableToPurchase)
             {
                 return new PurchaseResult(PurchaseStatus.Failed, productId, null, "Product unavailable");
             }
@@ -119,17 +159,27 @@ namespace PuzzleKit.Adapters.UnityIAP
             _pendingPurchaseProductId = productId;
             _pendingPurchaseTcs = new UniTaskCompletionSource<PurchaseResult>();
 
-            using (ct.Register(() =>
-                   {
-                       _pendingPurchaseTcs?.TrySetResult(
-                           new PurchaseResult(PurchaseStatus.Canceled, productId, null, "Canceled"));
-                   }))
+            try
             {
-                _store.PurchaseProduct(product);
-                PurchaseResult result = await _pendingPurchaseTcs.Task;
+                using (ct.Register(() =>
+                       {
+                           _pendingPurchaseTcs?.TrySetResult(
+                               new PurchaseResult(PurchaseStatus.Canceled, productId, null, "Canceled"));
+                       }))
+                {
+                    if (ct.IsCancellationRequested)
+                    {
+                        return new PurchaseResult(PurchaseStatus.Canceled, productId, null, "Canceled");
+                    }
+
+                    _store.PurchaseProduct(product);
+                    return await _pendingPurchaseTcs.Task;
+                }
+            }
+            finally
+            {
                 _pendingPurchaseTcs = null;
                 _pendingPurchaseProductId = null;
-                return result;
             }
         }
 
@@ -140,28 +190,47 @@ namespace PuzzleKit.Adapters.UnityIAP
                 return new RestoreResult(false, Array.Empty<string>(), "Store not initialized");
             }
 
-            var restoreCallTcs = new UniTaskCompletionSource<(bool success, string error)>();
-            _purchasesFetchedTcs = new UniTaskCompletionSource<Orders>();
-
-            _store.RestoreTransactions((success, error) =>
+            if (_purchasesFetchedTcs != null)
             {
-                restoreCallTcs.TrySetResult((success, error));
-            });
-
-            (bool success, string error) restoreStatus = await restoreCallTcs.Task.AttachExternalCancellation(ct);
-            if (!restoreStatus.success)
-            {
-                _purchasesFetchedTcs?.TrySetResult(null);
-                _purchasesFetchedTcs = null;
-                return new RestoreResult(false, Array.Empty<string>(), restoreStatus.error);
+                return new RestoreResult(false, Array.Empty<string>(), "Restore already in progress");
             }
 
-            Orders orders = await _purchasesFetchedTcs.Task.AttachExternalCancellation(ct);
-            _purchasesFetchedTcs = null;
+            var restoreCallTcs = new UniTaskCompletionSource<(bool success, string error)>();
+            _restoreCallTcs = restoreCallTcs;
+            _purchasesFetchedTcs = new UniTaskCompletionSource<(Orders orders, string error)>();
 
-            List<string> restoredIds = orders != null
-                ? await ProcessOrdersAsync(orders, ct)
-                : new List<string>();
+            (Orders orders, string error) fetchResult;
+            try
+            {
+                _store.RestoreTransactions((success, error) =>
+                {
+                    restoreCallTcs.TrySetResult((success, error));
+                });
+
+                (bool success, string error) restoreStatus = await restoreCallTcs.Task.AttachExternalCancellation(ct);
+                if (!restoreStatus.success)
+                {
+                    string restoreError = string.IsNullOrEmpty(restoreStatus.error) ? "Failed to restore purchases" : restoreStatus.error;
+                    return new RestoreResult(false, Array.Empty<string>(), restoreError);
+                }
+
+                fetchResult = await _purchasesFetchedTcs.Task.AttachExternalCancellation(ct);
+            }
+            finally
+            {
+                _restoreCallTcs?.TrySetResult((false, "Canceled"));
+                _restoreCallTcs = null;
+                _purchasesFetchedTcs?.TrySetResult((null, null));
+                _purchasesFetchedTcs = null;
+            }
+
+            if (fetchResult.orders == null)
+            {
+                string error = string.IsNullOrEmpty(fetchResult.error) ? "Failed to fetch purchases" : fetchResult.error;
+                return new RestoreResult(false, Array.Empty<string>(), error);
+            }
+
+            List<string> restoredIds = await ProcessOrdersAsync(fetchResult.orders, ct);
 
             return new RestoreResult(true, restoredIds);
         }
@@ -179,8 +248,7 @@ namespace PuzzleKit.Adapters.UnityIAP
             }
 
             _disposed = true;
-            _disposeCts.Cancel();
-            _disposeCts.Dispose();
+            _isInitialized = false;
 
             if (_store != null)
             {
@@ -189,14 +257,22 @@ namespace PuzzleKit.Adapters.UnityIAP
             }
 
             _productsFetchedTcs?.TrySetResult(false);
-            _purchasesFetchedTcs?.TrySetResult(null);
+            _restoreCallTcs?.TrySetResult((false, "Disposed"));
+            _purchasesFetchedTcs?.TrySetResult((null, "Disposed"));
             _pendingPurchaseTcs?.TrySetResult(
                 new PurchaseResult(PurchaseStatus.Canceled, _pendingPurchaseProductId, null, "Disposed"));
+
+            _disposeCts.Cancel();
+            _disposeCts.Dispose();
         }
 
         private void SubscribeStoreEvents()
         {
-            _store.OnStoreConnected += HandleStoreConnected;
+            if (_eventsSubscribed || _store == null)
+            {
+                return;
+            }
+
             _store.OnStoreDisconnected += HandleStoreDisconnected;
             _store.OnProductsFetched += HandleProductsFetched;
             _store.OnProductsFetchFailed += HandleProductsFetchFailed;
@@ -206,11 +282,16 @@ namespace PuzzleKit.Adapters.UnityIAP
             _store.OnPurchaseConfirmed += HandlePurchaseConfirmed;
             _store.OnPurchaseFailed += HandlePurchaseFailed;
             _store.OnPurchaseDeferred += HandlePurchaseDeferred;
+            _eventsSubscribed = true;
         }
 
         private void UnsubscribeStoreEvents()
         {
-            _store.OnStoreConnected -= HandleStoreConnected;
+            if (!_eventsSubscribed || _store == null)
+            {
+                return;
+            }
+
             _store.OnStoreDisconnected -= HandleStoreDisconnected;
             _store.OnProductsFetched -= HandleProductsFetched;
             _store.OnProductsFetchFailed -= HandleProductsFetchFailed;
@@ -220,6 +301,7 @@ namespace PuzzleKit.Adapters.UnityIAP
             _store.OnPurchaseConfirmed -= HandlePurchaseConfirmed;
             _store.OnPurchaseFailed -= HandlePurchaseFailed;
             _store.OnPurchaseDeferred -= HandlePurchaseDeferred;
+            _eventsSubscribed = false;
         }
 
         private List<ProductDefinition> BuildProductDefinitions()
@@ -247,15 +329,19 @@ namespace PuzzleKit.Adapters.UnityIAP
 #endif
         }
 
-        private void HandleStoreConnected()
-        {
-        }
-
         private void HandleStoreDisconnected(StoreConnectionFailureDescription description)
         {
+            string error = string.IsNullOrEmpty(description?.Message) ? "Store disconnected" : description.Message;
             _isInitialized = false;
             _productsFetchedTcs?.TrySetResult(false);
-            _purchasesFetchedTcs?.TrySetResult(null);
+            _restoreCallTcs?.TrySetResult((false, error));
+            _purchasesFetchedTcs?.TrySetResult((null, error));
+            _pendingPurchaseTcs?.TrySetResult(
+                new PurchaseResult(
+                    PurchaseStatus.Failed,
+                    _pendingPurchaseProductId,
+                    null,
+                    error));
         }
 
         private void HandleProductsFetched(List<Product> products)
@@ -282,7 +368,7 @@ namespace PuzzleKit.Adapters.UnityIAP
         {
             if (_purchasesFetchedTcs != null)
             {
-                _purchasesFetchedTcs.TrySetResult(orders);
+                _purchasesFetchedTcs.TrySetResult((orders, null));
                 return;
             }
 
@@ -294,7 +380,13 @@ namespace PuzzleKit.Adapters.UnityIAP
 
         private void HandlePurchasesFetchFailed(PurchasesFetchFailureDescription failure)
         {
-            _purchasesFetchedTcs?.TrySetResult(null);
+            string error = string.IsNullOrEmpty(failure?.Message) ? "Failed to fetch purchases" : failure.Message;
+            _purchasesFetchedTcs?.TrySetResult((null, error));
+        }
+
+        private bool IsStoreConnected()
+        {
+            return !_disposed && _store != null && _store.GetConnectionState() == ConnectionState.Connected;
         }
 
         private void HandlePurchasePending(PendingOrder order)
@@ -308,25 +400,69 @@ namespace PuzzleKit.Adapters.UnityIAP
             string transactionId = order.Info?.TransactionID;
             string receipt = ExtractReceipt(order);
 
-            PurchaseStatus status = await _purchaseProcessor.ProcessPurchaseAsync(
-                productId,
-                transactionId,
-                receipt,
-                () =>
-                {
-                    _store?.ConfirmPurchase(order);
-                    return UniTask.CompletedTask;
-                },
-                ct);
-
-            if (status != PurchaseStatus.Succeeded && status != PurchaseStatus.AlreadyOwned)
+            try
             {
-                TryCompletePendingPurchase(productId, new PurchaseResult(status, productId, transactionId));
+                Order syncConfirmed = null;
+                bool confirmInvoked = false;
+
+                PurchaseStatus status = await _purchaseProcessor.ProcessPurchaseAsync(
+                    productId,
+                    transactionId,
+                    receipt,
+                    () =>
+                    {
+                        _syncConfirmedOrder = null;
+                        _pendingOrderAwaitingStatus = true;
+                        try
+                        {
+                            if (_store != null)
+                            {
+                                _store.ConfirmPurchase(order);
+                                confirmInvoked = true;
+                            }
+                        }
+                        finally
+                        {
+                            _pendingOrderAwaitingStatus = false;
+                            syncConfirmed = _syncConfirmedOrder;
+                            _syncConfirmedOrder = null;
+                        }
+
+                        return UniTask.CompletedTask;
+                    },
+                    ct);
+
+                if (status == PurchaseStatus.AlreadyOwned)
+                {
+                    TryCompletePendingPurchase(productId, new PurchaseResult(PurchaseStatus.AlreadyOwned, productId, transactionId));
+                }
+                else if (status != PurchaseStatus.Succeeded)
+                {
+                    TryCompletePendingPurchase(productId, new PurchaseResult(status, productId, transactionId));
+                }
+                else if (syncConfirmed != null)
+                {
+                    HandlePurchaseConfirmed(syncConfirmed);
+                }
+                else if (!confirmInvoked)
+                {
+                    TryCompletePendingPurchase(productId, new PurchaseResult(PurchaseStatus.Succeeded, productId, transactionId));
+                }
+            }
+            catch (Exception ex)
+            {
+                TryCompletePendingPurchase(productId, new PurchaseResult(PurchaseStatus.Failed, productId, transactionId, ex.Message));
             }
         }
 
         private void HandlePurchaseConfirmed(Order order)
         {
+            if (_pendingOrderAwaitingStatus)
+            {
+                _syncConfirmedOrder = order;
+                return;
+            }
+
             switch (order)
             {
                 case ConfirmedOrder confirmedOrder:

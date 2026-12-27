@@ -13,11 +13,11 @@
 ### In Scope (v1)
 
 - **Platform & Rendering:** Unity 6.7 LTS, C#, IL2CPP (no CoreCLR), iOS/Android, single lightweight mobile URP quality preset (HDR off, 60 FPS default) shipping both 2D Renderer and Universal 3D Renderer. Portrait `1080x2340` (`Expand` Canvas Scaler), full-bleed background, Safe Area UI, tablet max-width centered content (`ResponsiveWidthFitter`), camera board auto-fitter (Orthographic & Perspective).
-- **DI & Async:** VContainer (`RootLifetimeScope` + scene Child Scopes `HomeScope`/`GameplayScope`), UniTask (Staged Async Boot, cancellation-safe), PrimeTween (UI game feel).
+- **DI & Async:** VContainer (`RootLifetimeScope` + scene Child Scopes `HomeScope`/`GameplayScope`), UniTask (Staged Async Boot, cancellation-safe), and optional PrimeTween (UI game feel in `com.duktofn.puzzlekit-game-feel`).
 - **Boot Order:** Stage 1 (sequential, local): Config → Save → Audio/Settings → Localization → UI Root. Stage 2 (parallel, short timeout): Server Time, Level Sync, Remote Config, Ads, IAP, Analytics. Stage 3: Home, or straight to Level 1 for first-time users (configurable).
 - **Offline & Failure Policy:** Gameplay, save and local/cached levels work fully offline. Daily/Weekly, IAP, Ads and Level Sync disable gracefully with a concise message, retry in the background (bounded), and re-enable automatically on success.
 - **Communication:** Hybrid — DI Interfaces for commands/queries, Scoped C# Events + `ObservableProperty<T>` for UI/state, lightweight VContainer-scoped Message Bus for cross-cutting signals.
-- **UI & Feel:** uGUI + TMP (Sub-Canvas partitioned), Loading Screen, 3-tab Main Menu (`Home`, `Shop`, `Settings`), priority-ordered Home Popup Queue, Android Back navigation, `UIThemeConfig` + Prefab Variant reskinning, central `UIGameFeelPreset` (button squash/bounce, popup dim/elastic, tab spring, coin/reward fly + counter roll/punch, progress fill, error shake).
+- **UI & Feel:** uGUI + TMP (Sub-Canvas partitioned), Loading Screen, 3-tab Main Menu (`Home`, `Shop`, `Settings`), priority-ordered Home Popup Queue, Android Back navigation, `UIThemeConfig` + Prefab Variant reskinning; optional `com.duktofn.puzzlekit-game-feel` package provides central `UIGameFeelPreset` / `UIGameFeelPlayer` (button squash/bounce, popup dim/elastic, tab spring, counter roll, progress fill, error shake) and pooled `CurrencyFlyAnimation` / `CurrencyScatterAnimation`.
 - **Settings, Audio, Haptics & Localization:** Settings (Music toggle+slider, SFX toggle+slider, Haptics toggle, Language `< >` switcher, GDPR Privacy Options when applicable); 3-group `AudioMixer` (`Master`/`Music`/`SFX`) auto-muting during Ads and backgrounding; lightweight CSV/JSON `ILocalizationService` (EN + VI starter, TMP Font Fallback).
 - **Level System & Live Updates:** Minimal `ILevelSession` + optional capabilities (`IRevivable`, `IBoosterHandler`), JSON levels + `levels_manifest.json` (bulk Export/Import), serverless Static CDN live updates with atomic local cache (`persistentDataPath`) & built-in fallback, configurable end-of-levels behavior (loop after tutorial cutoff or Coming Soon).
 - **Economy, Inventory & Rewards:** Dual currencies (`Coin` soft / `Gem` hard, customizable via config, `Gem → Coin` Shop bundles), configurable spend sinks, string-ID Inventory/Boosters, decoupled Daily Reward & streak-based Weekly Reward (each independently toggleable, Weekly includes Streak Recovery hook), HTTPS `Date`-header authoritative time + monotonic uptime anti-clock-tampering (offline locks claim).
@@ -53,17 +53,21 @@ d:\Projects\UnityTemplate\
 │   └── NEW_GAME_CHECKLIST.md              # Created in Phase 9
 ├── codebase.md                            # Maintained after each phase
 ├── Packages/
-│   ├── com.puzzlekit.core/                # Core UPM package (zero edits per game)
+│   ├── com.duktofn.puzzlekit-core/              # Core UPM package (zero edits per game)
 │   │   ├── package.json
-│   │   ├── Runtime/                       # PuzzleKit.Core.Runtime.asmdef
-│   │   ├── Editor/                        # PuzzleKit.Core.Editor.asmdef (validators, build scripts)
-│   │   └── Tests/                         # EditMode & PlayMode test assemblies
-│   ├── com.puzzlekit.adapters.levelplay/  # PuzzleKit.Adapters.LevelPlay.asmdef
-│   ├── com.puzzlekit.adapters.unityiap/   # PuzzleKit.Adapters.UnityIAP.asmdef
-│   ├── com.puzzlekit.adapters.firebase/   # PuzzleKit.Adapters.Firebase.asmdef
-│   └── com.puzzlekit.game-editor/         # Unified Game Editor UPM package
+│   │   ├── Runtime/                             # PuzzleKit.Core.Runtime.asmdef
+│   │   ├── Editor/                              # PuzzleKit.Core.Editor.asmdef (validators, build scripts)
+│   │   └── Tests/                               # EditMode & PlayMode test assemblies
+│   ├── com.duktofn.puzzlekit-game-feel/         # Optional UI game-feel & currency FX UPM package
+│   │   ├── package.json
+│   │   ├── Runtime/                             # PuzzleKit.GameFeel.Runtime.asmdef (PrimeTween + uGUI)
+│   │   └── Tests/                               # PlayMode test assembly
+│   ├── com.duktofn.puzzlekit-adapter-levelplay/ # PuzzleKit.Adapters.LevelPlay.asmdef
+│   ├── com.duktofn.puzzlekit-adapter-unityiap/  # PuzzleKit.Adapters.UnityIAP.asmdef
+│   ├── com.duktofn.puzzlekit-adapter-firebase/  # PuzzleKit.Adapters.Firebase.asmdef
+│   └── com.duktofn.puzzlekit-game-editor/       # Unified Game Editor UPM package
 │       ├── package.json
-│       └── Editor/                        # PuzzleKit.GameEditor.Editor.asmdef
+│       └── Editor/                              # PuzzleKit.GameEditor.Editor.asmdef
 └── Project/                               # Unity 6000.7.0f1 Starter + 2D & 3D Demos
     ├── Packages/manifest.json             # References local packages via file: + external deps
     └── Assets/
@@ -76,9 +80,9 @@ d:\Projects\UnityTemplate\
 
 |Dependency|Package ID|Distribution|
 |---|---|---|
-|UniTask|`com.cysharp.unitask`|Git URL (`https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#<tag>`)|
-|VContainer|`jp.hadashikick.vcontainer`|Git URL (`https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#<tag>`)|
-|PrimeTween|`com.kyrylokuzyk.primetween`|Scoped npm registry (`https://registry.npmjs.org`, scope `com.kyrylokuzyk`)|
+|UniTask (Core)|`com.cysharp.unitask`|Git URL (`https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#<tag>`)|
+|VContainer (Core)|`jp.hadashikick.vcontainer`|Git URL (`https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#<tag>`)|
+|PrimeTween (`com.duktofn.puzzlekit-game-feel`)|`com.kyrylokuzyk.primetween`|Scoped npm registry (`https://registry.npmjs.org`, scope `com.kyrylokuzyk`)|
 |LevelPlay (optional adapter)|`com.unity.services.levelplay`|Unity Registry (v9.7+/9.8+)|
 |Unity IAP (optional adapter)|`com.unity.purchasing`|Unity Registry (v5.5+/5.6+)|
 
@@ -92,13 +96,17 @@ flowchart TD
         Configs["Game Configs (SO / JSON / CSV)"]
     end
 
-    subgraph EditorPkg["UPM: com.puzzlekit.game-editor"]
+    subgraph EditorPkg["UPM: com.duktofn.puzzlekit-game-editor"]
         GameEditor["Unified Game Editor Window"]
         SolverHarness["Async ILevelSolver Harness"]
         Publisher["CDN ILevelPublisher"]
     end
 
-    subgraph CorePkg["UPM: com.puzzlekit.core"]
+    subgraph GameFeelPkg["UPM: com.duktofn.puzzlekit-game-feel (Optional)"]
+        GameFeelRuntime["PuzzleKit.GameFeel.Runtime\n(UIGameFeelPreset, UIGameFeelPlayer,\nCurrencyFlyAnimation, CurrencyScatterAnimation)"]
+    end
+
+    subgraph CorePkg["UPM: com.duktofn.puzzlekit-core"]
         CoreRuntime["PuzzleKit.Core.Runtime\n(Boot, UI, Save, Audio, Loc, Level,\nEconomy, Rewards, Events, Ads/IAP/Analytics Contracts)"]
         CoreEditor["PuzzleKit.Core.Editor\n(Dependency Validator, Build Scripts)"]
     end
@@ -113,6 +121,7 @@ flowchart TD
     Demo3D --> CoreRuntime
     Demo2D --> Configs
     Demo3D --> Configs
+    GameFeelRuntime --> CoreRuntime
     GameEditor --> CoreRuntime
     GameEditor --> CoreEditor
     AdLevelPlay --> CoreRuntime
@@ -122,7 +131,8 @@ flowchart TD
 
 **Strict Dependency Rules:**
 
-- `CoreRuntime` NEVER references `Demo2D`, `Demo3D`, `Adapters/*`, or `GameEditor`.
+- `CoreRuntime` NEVER references `Demo2D`, `Demo3D`, `GameFeelRuntime`, `Adapters/*`, or `GameEditor`.
+- `GameFeelRuntime` depends on `CoreRuntime` (`IAudioService`), `PrimeTween.Runtime`, `UniTask`, and `UnityEngine.UI` so games that do not need PrimeTween UI animations can stay Core-only.
 - `Adapters/*` implement Core interfaces and are wired in the game's `RootLifetimeScope` installer (falling back to Fake implementations in Editor or when an SDK is absent; never Fake Ads/IAP in Release).
 - Each adapter is its own package, so SDK upgrades cause no Core diff. Its `.asmdef` uses `versionDefines` + `defineConstraints` so the project compiles without the SDK (use a scripting define for SDKs not installed via UPM).
 

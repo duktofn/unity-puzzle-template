@@ -2,7 +2,8 @@
   "name": "PuzzleKit.Core.Editor",
   "rootNamespace": "PuzzleKit.Core.Editor",
   "references": [
-    "PuzzleKit.Core.Runtime"
+    "PuzzleKit.Core.Runtime",
+    "VContainer"
   ],
   "includePlatforms": [
     "Editor"

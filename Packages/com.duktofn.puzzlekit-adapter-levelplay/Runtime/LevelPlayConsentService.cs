@@ -10,7 +10,7 @@ namespace PuzzleKit.Adapters.LevelPlay
     {
         private readonly AdsConfig _adsConfig;
         private readonly Func<CancellationToken, UniTask<ConsentStatus>> _consentFlow;
-        private readonly Func<CancellationToken, UniTask> _privacyOptionsFlow;
+        private readonly Func<CancellationToken, UniTask<ConsentStatus>> _privacyOptionsFlow;
         private readonly Func<CancellationToken, UniTask<bool>> _iosAttRequester;
         private ConsentStatus _status = ConsentStatus.Unknown;
 
@@ -20,7 +20,7 @@ namespace PuzzleKit.Adapters.LevelPlay
         public LevelPlayConsentService(
             AdsConfig adsConfig,
             Func<CancellationToken, UniTask<ConsentStatus>> consentFlow = null,
-            Func<CancellationToken, UniTask> privacyOptionsFlow = null,
+            Func<CancellationToken, UniTask<ConsentStatus>> privacyOptionsFlow = null,
             Func<CancellationToken, UniTask<bool>> iosAttRequester = null)
         {
             _adsConfig = adsConfig;
@@ -41,7 +41,7 @@ namespace PuzzleKit.Adapters.LevelPlay
 
             ConsentStatus resolved = _consentFlow != null
                 ? await _consentFlow(ct)
-                : ConsentStatus.Obtained;
+                : ConsentStatus.Unknown;
 
             ApplyConsent(resolved);
 
@@ -62,7 +62,8 @@ namespace PuzzleKit.Adapters.LevelPlay
                 return;
             }
 
-            await _privacyOptionsFlow(ct);
+            ConsentStatus updated = await _privacyOptionsFlow(ct);
+            ApplyConsent(updated);
         }
 
         public void ApplyConsent(ConsentStatus status)

@@ -9,6 +9,16 @@ namespace PuzzleKit.Core
         public ConsentStatus Status { get; private set; } = ConsentStatus.Unknown;
         public ConsentStatus SimulatedStatus { get; set; } = ConsentStatus.Obtained;
 
+        public FakeConsentService()
+        {
+#if !UNITY_EDITOR && !DEBUG && !PUZZLEKIT_DEBUG && !PUZZLEKIT_ALLOW_FAKE_MONETIZATION
+            if (!UnityEngine.Debug.isDebugBuild)
+            {
+                throw new System.InvalidOperationException("Fake monetization service cannot be used in Release builds.");
+            }
+#endif
+        }
+
         public UniTask<ConsentStatus> RequestConsentAsync(CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();

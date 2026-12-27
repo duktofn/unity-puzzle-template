@@ -12,6 +12,9 @@ namespace PuzzleKit.GameEditor
     {
         public const string DefaultWorkspaceAssetPath = "Assets/Starter/Levels";
 
+        private readonly HashSet<string> _pendingDeletions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<LevelDocument, string> _persistedIds = new Dictionary<LevelDocument, string>();
+
         public string WorkspaceAssetPath { get; private set; } = DefaultWorkspaceAssetPath;
         public LevelManifest Manifest { get; private set; } = new LevelManifest();
         public List<LevelDocument> Documents { get; } = new List<LevelDocument>();
@@ -24,7 +27,7 @@ namespace PuzzleKit.GameEditor
                 return false;
             }
 
-            string normalized = path.Replace('\\', '/').Trim();
+            string normalized = path.Replace('\\', '/').Trim().TrimEnd('/');
             if (normalized.Contains(".."))
             {
                 return false;
@@ -36,8 +39,68 @@ namespace PuzzleKit.GameEditor
                 return false;
             }
 
-            return string.Equals(normalized, "Assets", StringComparison.Ordinal)
-                || normalized.StartsWith("Assets/", StringComparison.Ordinal);
+            if (string.Equals(normalized, "Assets", StringComparison.Ordinal))
+            {
+                return true;
+            }
+
+            if (!normalized.StartsWith("Assets/", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            string relative = normalized.Substring("Assets/".Length);
+            return relative.Length > 0
+                && relative[0] != '/'
+                && !Path.IsPathRooted(relative)
+                && relative.IndexOf(':') < 0;
+        }
+
+        public static bool IsValidLevelId(string levelId)
+        {
+            if (string.IsNullOrEmpty(levelId))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < levelId.Length; i++)
+            {
+                char ch = levelId[i];
+                bool isAsciiLetter = (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
+                bool isDigit = ch >= '0' && ch <= '9';
+                if (!isAsciiLetter && !isDigit && ch != '_' && ch != '-')
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        public static bool IsPathInsideDirectory(string candidatePath, string rootDirectory)
+        {
+            if (string.IsNullOrWhiteSpace(candidatePath) || string.IsNullOrWhiteSpace(rootDirectory))
+            {
+                return false;
+            }
+
+            string trimmedCandidate = candidatePath.TrimEnd();
+            char trimmedLast = trimmedCandidate[trimmedCandidate.Length - 1];
+            if (trimmedLast == Path.DirectorySeparatorChar || trimmedLast == Path.AltDirectorySeparatorChar)
+            {
+                return false;
+            }
+
+            string fullCandidate = Path.GetFullPath(trimmedCandidate);
+            char lastChar = fullCandidate[fullCandidate.Length - 1];
+            if (lastChar == Path.DirectorySeparatorChar || lastChar == Path.AltDirectorySeparatorChar)
+            {
+                return false;
+            }
+
+            string normalizedRoot = NormalizeDirectoryPath(rootDirectory);
+            return fullCandidate.Length > normalizedRoot.Length
+                && fullCandidate.StartsWith(normalizedRoot, StringComparison.OrdinalIgnoreCase);
         }
 
         public static bool IsInsidePackagesDirectory(string fullPath)
@@ -78,60 +141,101 @@ namespace PuzzleKit.GameEditor
 
         public void Load()
         {
-            Documents.Clear();
-            string workspaceFullPath = ResolveWorkspaceFullPath();
+            try
+            {
+                string workspaceFullPath = ResolveWorkspaceFullPath();
 
-            string manifestPath = Path.Combine(workspaceFullPath, "levels_manifest.json");
-            if (File.Exists(manifestPath))
-            {
-                Manifest = JsonConvert.DeserializeObject<LevelManifest>(File.ReadAllText(manifestPath)) ?? new LevelManifest();
-            }
-            else
-            {
-                Manifest = new LevelManifest();
-            }
+                string manifestPath = Path.Combine(workspaceFullPath, "levels_manifest.json");
+                LevelManifest loadedManifest = File.Exists(manifestPath)
+                    ? JsonConvert.DeserializeObject<LevelManifest>(File.ReadAllText(manifestPath)) ?? new LevelManifest()
+                    : new LevelManifest();
 
-            if (Manifest.levels == null)
-            {
-                Manifest.levels = new List<LevelDescriptor>();
-            }
-
-            for (int i = 0; i < Manifest.levels.Count; i++)
-            {
-                LevelDescriptor descriptor = Manifest.levels[i];
-                if (descriptor == null)
+                if (loadedManifest.levels == null)
                 {
-                    continue;
+                    loadedManifest.levels = new List<LevelDescriptor>();
                 }
 
-                if (string.IsNullOrEmpty(descriptor.file))
+                HashSet<string> usedIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                for (int i = 0; i < loadedManifest.levels.Count; i++)
                 {
-                    descriptor.file = $"levels/{descriptor.id}.json";
+                    LevelDescriptor existing = loadedManifest.levels[i];
+                    if (existing != null && !string.IsNullOrWhiteSpace(existing.id))
+                    {
+                        usedIds.Add(existing.id);
+                    }
                 }
 
-                string levelFullPath = Path.Combine(workspaceFullPath, descriptor.file.Replace('/', Path.DirectorySeparatorChar));
-                string payload = File.Exists(levelFullPath) ? File.ReadAllText(levelFullPath) : "{}";
+                List<LevelDocument> loadedDocuments = new List<LevelDocument>(loadedManifest.levels.Count);
+                Dictionary<LevelDocument, string> loadedPersistedIds = new Dictionary<LevelDocument, string>(loadedManifest.levels.Count);
 
-                Documents.Add(new LevelDocument
+                for (int i = 0; i < loadedManifest.levels.Count; i++)
                 {
-                    Descriptor = descriptor,
-                    PayloadJson = payload,
-                    FilePath = levelFullPath,
-                    IsDirty = false
-                });
-            }
+                    LevelDescriptor descriptor = loadedManifest.levels[i];
+                    if (descriptor == null)
+                    {
+                        continue;
+                    }
 
-            string remoteConfigPath = Path.Combine(workspaceFullPath, "remote_config.json");
-            if (File.Exists(remoteConfigPath))
-            {
-                RemoteConfig = JsonConvert.DeserializeObject<RemoteConfigData>(File.ReadAllText(remoteConfigPath)) ?? new RemoteConfigData();
-            }
-            else
-            {
-                RemoteConfig = new RemoteConfigData();
-            }
+                    if (string.IsNullOrWhiteSpace(descriptor.id))
+                    {
+                        descriptor.id = GenerateUniqueLevelId(usedIds, loadedDocuments.Count);
+                        usedIds.Add(descriptor.id);
+                    }
+                    else if (!IsValidLevelId(descriptor.id))
+                    {
+                        throw new InvalidOperationException($"Invalid level ID '{descriptor.id}' in levels_manifest.json.");
+                    }
 
-            ReindexLevels();
+                    if (string.IsNullOrEmpty(descriptor.file))
+                    {
+                        descriptor.file = $"levels/{descriptor.id}.json";
+                    }
+
+                    string levelFullPath = Path.GetFullPath(Path.Combine(workspaceFullPath, descriptor.file.Replace('\\', '/').Replace('/', Path.DirectorySeparatorChar)));
+                    if (!IsPathInsideDirectory(levelFullPath, workspaceFullPath))
+                    {
+                        throw new InvalidOperationException($"Level file path escapes workspace: '{descriptor.file}'.");
+                    }
+
+                    string payload = File.Exists(levelFullPath) ? File.ReadAllText(levelFullPath) : "{}";
+                    LevelDocument doc = new LevelDocument
+                    {
+                        Descriptor = descriptor,
+                        PayloadJson = payload,
+                        FilePath = levelFullPath,
+                        IsDirty = false
+                    };
+
+                    loadedDocuments.Add(doc);
+                    loadedPersistedIds[doc] = descriptor.id;
+                }
+
+                RemoteConfigData loadedRemoteConfig = ReadRemoteConfig(workspaceFullPath);
+
+                Documents.Clear();
+                _pendingDeletions.Clear();
+                _persistedIds.Clear();
+                loadedManifest.levels.RemoveAll(d => d == null);
+                Manifest = loadedManifest;
+                Documents.AddRange(loadedDocuments);
+                foreach (KeyValuePair<LevelDocument, string> pair in loadedPersistedIds)
+                {
+                    _persistedIds[pair.Key] = pair.Value;
+                }
+
+                RemoteConfig = loadedRemoteConfig;
+                ReindexLevels();
+            }
+            catch
+            {
+                ResetState();
+                throw;
+            }
+        }
+
+        public void ReloadRemoteConfig()
+        {
+            RemoteConfig = ReadRemoteConfig(ResolveWorkspaceFullPath());
         }
 
         public void SaveAll()
@@ -142,10 +246,12 @@ namespace PuzzleKit.GameEditor
             }
 
             string workspaceFullPath = ResolveWorkspaceFullPath();
-            Directory.CreateDirectory(workspaceFullPath);
-
-            ReindexLevels();
-            Manifest.levels.Clear();
+            HashSet<string> usedIds = CollectCurrentIds();
+            HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> seenFullPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> resolvedRelativeFiles = new List<string>(Documents.Count);
+            List<string> resolvedFullPaths = new List<string>(Documents.Count);
+            List<string> orphanedPaths = new List<string>();
 
             for (int i = 0; i < Documents.Count; i++)
             {
@@ -153,25 +259,89 @@ namespace PuzzleKit.GameEditor
                 LevelDescriptor descriptor = doc.Descriptor;
                 if (string.IsNullOrWhiteSpace(descriptor.id))
                 {
-                    descriptor.id = GenerateUniqueLevelId();
+                    descriptor.id = GenerateUniqueLevelId(usedIds);
+                    usedIds.Add(descriptor.id);
                 }
 
-                descriptor.index = i;
-                descriptor.file = $"levels/{descriptor.id}.json";
-                descriptor.hash = LevelManifestDiffer.ComputeHash(doc.PayloadJson ?? string.Empty);
+                if (!IsValidLevelId(descriptor.id))
+                {
+                    throw new InvalidOperationException($"Invalid level ID '{descriptor.id}'. Only letters, digits, '_' and '-' are allowed.");
+                }
 
-                string levelFullPath = Path.Combine(workspaceFullPath, descriptor.file.Replace('/', Path.DirectorySeparatorChar));
+                if (!seenIds.Add(descriptor.id))
+                {
+                    throw new InvalidOperationException($"Duplicate level ID '{descriptor.id}'.");
+                }
+
+                string relativeFile = ResolveRelativeFileForSave(doc);
+                string levelFullPath = Path.GetFullPath(Path.Combine(workspaceFullPath, relativeFile.Replace('/', Path.DirectorySeparatorChar)));
+                if (!IsPathInsideDirectory(levelFullPath, workspaceFullPath))
+                {
+                    throw new InvalidOperationException($"Level file path escapes workspace: '{relativeFile}'.");
+                }
+
+                if (!seenFullPaths.Add(levelFullPath))
+                {
+                    throw new InvalidOperationException($"Duplicate target level file path '{relativeFile}'.");
+                }
+
+                if (!string.IsNullOrEmpty(doc.FilePath)
+                    && IsPathInsideDirectory(doc.FilePath, workspaceFullPath)
+                    && !string.Equals(Path.GetFullPath(doc.FilePath), levelFullPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    orphanedPaths.Add(Path.GetFullPath(doc.FilePath));
+                }
+
+                resolvedRelativeFiles.Add(relativeFile);
+                resolvedFullPaths.Add(levelFullPath);
+            }
+
+            Directory.CreateDirectory(workspaceFullPath);
+            ReindexLevels();
+            Manifest.levels.Clear();
+
+            HashSet<string> writtenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < Documents.Count; i++)
+            {
+                LevelDocument doc = Documents[i];
+                LevelDescriptor descriptor = doc.Descriptor;
+                string payload = NormalizePayloadJson(doc.PayloadJson);
+                string relativeFile = resolvedRelativeFiles[i];
+                string levelFullPath = resolvedFullPaths[i];
+
+                descriptor.index = i;
+                descriptor.file = relativeFile;
+                descriptor.hash = LevelManifestDiffer.ComputeHash(payload);
+
                 string levelDir = Path.GetDirectoryName(levelFullPath);
                 if (!string.IsNullOrEmpty(levelDir))
                 {
                     Directory.CreateDirectory(levelDir);
                 }
 
-                File.WriteAllText(levelFullPath, doc.PayloadJson ?? "{}");
+                File.WriteAllText(levelFullPath, payload);
+                writtenPaths.Add(levelFullPath);
+                doc.PayloadJson = payload;
                 doc.FilePath = levelFullPath;
                 doc.IsDirty = false;
+                _persistedIds[doc] = descriptor.id;
                 Manifest.levels.Add(descriptor);
             }
+
+            for (int i = 0; i < orphanedPaths.Count; i++)
+            {
+                _pendingDeletions.Add(orphanedPaths[i]);
+            }
+
+            foreach (string pendingPath in _pendingDeletions)
+            {
+                if (!writtenPaths.Contains(pendingPath) && IsPathInsideDirectory(pendingPath, workspaceFullPath))
+                {
+                    DeleteWorkspaceFile(pendingPath);
+                }
+            }
+
+            _pendingDeletions.Clear();
 
             Manifest.updatedUtc = DateTime.UtcNow.ToString("O");
             File.WriteAllText(Path.Combine(workspaceFullPath, "levels_manifest.json"), JsonConvert.SerializeObject(Manifest, Formatting.Indented));
@@ -182,7 +352,7 @@ namespace PuzzleKit.GameEditor
         public LevelDocument AddLevel(string payloadJson)
         {
             string id = GenerateUniqueLevelId();
-            string payload = string.IsNullOrWhiteSpace(payloadJson) ? "{}" : payloadJson;
+            string payload = NormalizePayloadJson(payloadJson);
             LevelDescriptor descriptor = new LevelDescriptor
             {
                 id = id,
@@ -196,12 +366,13 @@ namespace PuzzleKit.GameEditor
             {
                 Descriptor = descriptor,
                 PayloadJson = payload,
-                FilePath = Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar)),
+                FilePath = Path.GetFullPath(Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar))),
                 IsDirty = true
             };
 
             Manifest.levels.Add(descriptor);
             Documents.Add(doc);
+            _persistedIds[doc] = descriptor.id;
             ReindexLevels();
             return doc;
         }
@@ -215,7 +386,7 @@ namespace PuzzleKit.GameEditor
 
             LevelDocument source = Documents[index];
             string id = GenerateUniqueLevelId();
-            string payload = source.PayloadJson ?? "{}";
+            string payload = NormalizePayloadJson(source.PayloadJson);
 
             LevelDescriptor descriptor = new LevelDescriptor
             {
@@ -230,13 +401,14 @@ namespace PuzzleKit.GameEditor
             {
                 Descriptor = descriptor,
                 PayloadJson = payload,
-                FilePath = Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar)),
+                FilePath = Path.GetFullPath(Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar))),
                 IsDirty = true
             };
 
             int insertIndex = index + 1;
             Manifest.levels.Insert(insertIndex, descriptor);
             Documents.Insert(insertIndex, clone);
+            _persistedIds[clone] = descriptor.id;
             ReindexLevels();
             return clone;
         }
@@ -249,11 +421,13 @@ namespace PuzzleKit.GameEditor
             }
 
             LevelDocument doc = Documents[index];
-            if (!string.IsNullOrEmpty(doc.FilePath) && File.Exists(doc.FilePath))
+            string workspaceFullPath = ResolveWorkspaceFullPath();
+            if (!string.IsNullOrEmpty(doc.FilePath) && IsPathInsideDirectory(doc.FilePath, workspaceFullPath))
             {
-                File.Delete(doc.FilePath);
+                _pendingDeletions.Add(Path.GetFullPath(doc.FilePath));
             }
 
+            _persistedIds.Remove(doc);
             Documents.RemoveAt(index);
             if (index < Manifest.levels.Count)
             {
@@ -284,26 +458,82 @@ namespace PuzzleKit.GameEditor
 
         public PublishBundle BuildPublishBundle()
         {
-            ReindexLevels();
-            Dictionary<string, string> levelFiles = new Dictionary<string, string>(StringComparer.Ordinal);
-            Manifest.levels.Clear();
+            string workspaceFullPath = ResolveWorkspaceFullPath();
+            string publishedLevelsRoot = Path.GetFullPath(Path.Combine(workspaceFullPath, "levels"));
+            HashSet<string> seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            HashSet<string> seenFullPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            List<string> publishedRelativeFiles = new List<string>(Documents.Count);
 
             for (int i = 0; i < Documents.Count; i++)
             {
                 LevelDocument doc = Documents[i];
                 LevelDescriptor descriptor = doc.Descriptor;
-                descriptor.index = i;
-                descriptor.file = $"levels/{descriptor.id}.json";
-                descriptor.hash = LevelManifestDiffer.ComputeHash(doc.PayloadJson ?? string.Empty);
-                Manifest.levels.Add(descriptor);
-                levelFiles[descriptor.file] = doc.PayloadJson ?? "{}";
+                if (!IsValidLevelId(descriptor.id))
+                {
+                    throw new InvalidOperationException($"Invalid level ID '{descriptor.id}'. Only letters, digits, '_' and '-' are allowed.");
+                }
+
+                if (!seenIds.Add(descriptor.id))
+                {
+                    throw new InvalidOperationException($"Duplicate level ID '{descriptor.id}'.");
+                }
+
+                string relativeFile = ResolveRelativeFileForSave(doc);
+                string levelFullPath = Path.GetFullPath(Path.Combine(workspaceFullPath, relativeFile.Replace('/', Path.DirectorySeparatorChar)));
+                if (!IsPathInsideDirectory(levelFullPath, workspaceFullPath))
+                {
+                    throw new InvalidOperationException($"Level file path escapes workspace: '{relativeFile}'.");
+                }
+
+                string publishedRelativeFile = NormalizePublishedRelativeFile(relativeFile);
+                string publishedFullPath = Path.GetFullPath(Path.Combine(workspaceFullPath, publishedRelativeFile.Replace('/', Path.DirectorySeparatorChar)));
+                if (!IsPathInsideDirectory(publishedFullPath, publishedLevelsRoot))
+                {
+                    throw new InvalidOperationException($"Level file path escapes levels directory: '{relativeFile}'.");
+                }
+
+                if (!seenFullPaths.Add(publishedFullPath))
+                {
+                    throw new InvalidOperationException($"Duplicate target level file path '{publishedRelativeFile}'.");
+                }
+
+                publishedRelativeFiles.Add(publishedRelativeFile);
             }
 
-            Manifest.updatedUtc = DateTime.UtcNow.ToString("O");
+            LevelManifest publishedManifest = new LevelManifest
+            {
+                schemaVersion = Manifest.schemaVersion,
+                minClientVersion = Manifest.minClientVersion,
+                contentVersion = Manifest.contentVersion,
+                updatedUtc = DateTime.UtcNow.ToString("O"),
+                endOfLevelsMode = Manifest.endOfLevelsMode,
+                loopFromIndex = Manifest.loopFromIndex,
+                levels = new List<LevelDescriptor>(Documents.Count)
+            };
+
+            Dictionary<string, string> levelFiles = new Dictionary<string, string>(StringComparer.Ordinal);
+
+            for (int i = 0; i < Documents.Count; i++)
+            {
+                LevelDocument doc = Documents[i];
+                LevelDescriptor descriptor = doc.Descriptor;
+                string payload = NormalizePayloadJson(doc.PayloadJson);
+                string publishedRelativeFile = publishedRelativeFiles[i];
+
+                publishedManifest.levels.Add(new LevelDescriptor
+                {
+                    id = descriptor.id,
+                    index = i,
+                    difficulty = descriptor.difficulty,
+                    file = publishedRelativeFile,
+                    hash = LevelManifestDiffer.ComputeHash(payload)
+                });
+                levelFiles[publishedRelativeFile] = payload;
+            }
 
             return new PublishBundle
             {
-                ManifestJson = JsonConvert.SerializeObject(Manifest, Formatting.Indented),
+                ManifestJson = JsonConvert.SerializeObject(publishedManifest, Formatting.Indented),
                 RemoteConfigJson = SerializeRemoteConfigJson(),
                 LevelFiles = levelFiles
             };
@@ -322,12 +552,35 @@ namespace PuzzleKit.GameEditor
                 throw new InvalidOperationException("Bulk export target must not be inside Packages/.");
             }
 
-            Directory.CreateDirectory(fullTarget);
+            List<string> destinationPaths = new List<string>(Documents.Count);
+            HashSet<string> seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < Documents.Count; i++)
             {
                 LevelDocument doc = Documents[i];
-                string filePath = Path.Combine(fullTarget, $"{doc.Descriptor.id}.json");
-                File.WriteAllText(filePath, doc.PayloadJson ?? "{}");
+                string id = doc.Descriptor.id;
+                if (!IsValidLevelId(id))
+                {
+                    throw new InvalidOperationException($"Invalid level ID '{id}'. Only letters, digits, '_' and '-' are allowed.");
+                }
+
+                string filePath = Path.GetFullPath(Path.Combine(fullTarget, $"{id}.json"));
+                if (!IsPathInsideDirectory(filePath, fullTarget))
+                {
+                    throw new InvalidOperationException($"Export path escapes target directory: '{id}'.");
+                }
+
+                if (!seenPaths.Add(filePath))
+                {
+                    throw new InvalidOperationException($"Duplicate export file path '{id}.json'.");
+                }
+
+                destinationPaths.Add(filePath);
+            }
+
+            Directory.CreateDirectory(fullTarget);
+            for (int i = 0; i < Documents.Count; i++)
+            {
+                File.WriteAllText(destinationPaths[i], NormalizePayloadJson(Documents[i].PayloadJson));
             }
 
             return Documents.Count;
@@ -343,10 +596,13 @@ namespace PuzzleKit.GameEditor
             string[] files = Directory.GetFiles(sourceDirectory, "*.json", SearchOption.TopDirectoryOnly);
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
 
-            Dictionary<string, LevelDocument> byId = new Dictionary<string, LevelDocument>(StringComparer.Ordinal);
+            Dictionary<string, LevelDocument> byId = new Dictionary<string, LevelDocument>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < Documents.Count; i++)
             {
-                byId[Documents[i].Descriptor.id] = Documents[i];
+                if (!string.IsNullOrEmpty(Documents[i].Descriptor.id))
+                {
+                    byId[Documents[i].Descriptor.id] = Documents[i];
+                }
             }
 
             int imported = 0;
@@ -360,7 +616,12 @@ namespace PuzzleKit.GameEditor
                 }
 
                 string id = Path.GetFileNameWithoutExtension(fileName);
-                string payload = File.ReadAllText(files[i]);
+                if (!IsValidLevelId(id))
+                {
+                    continue;
+                }
+
+                string payload = NormalizePayloadJson(File.ReadAllText(files[i]));
                 if (byId.TryGetValue(id, out LevelDocument existing))
                 {
                     existing.PayloadJson = payload;
@@ -382,12 +643,13 @@ namespace PuzzleKit.GameEditor
                     {
                         Descriptor = descriptor,
                         PayloadJson = payload,
-                        FilePath = Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar)),
+                        FilePath = Path.GetFullPath(Path.Combine(ResolveWorkspaceFullPath(), descriptor.file.Replace('/', Path.DirectorySeparatorChar))),
                         IsDirty = true
                     };
 
                     Manifest.levels.Add(descriptor);
                     Documents.Add(added);
+                    _persistedIds[added] = descriptor.id;
                     byId[id] = added;
                 }
 
@@ -436,6 +698,61 @@ namespace PuzzleKit.GameEditor
                 : Path.GetFullPath(Path.Combine(Application.dataPath, relativeUnderAssets));
         }
 
+        private string ResolveRelativeFileForSave(LevelDocument doc)
+        {
+            LevelDescriptor descriptor = doc.Descriptor;
+            bool idChanged = _persistedIds.TryGetValue(doc, out string persistedId)
+                && !string.Equals(persistedId, descriptor.id, StringComparison.Ordinal);
+
+            if (string.IsNullOrWhiteSpace(descriptor.file) || idChanged)
+            {
+                return $"levels/{descriptor.id}.json";
+            }
+
+            return descriptor.file.Replace('\\', '/');
+        }
+
+        private static string NormalizePublishedRelativeFile(string relativeFile)
+        {
+            string normalized = (relativeFile ?? string.Empty).Replace('\\', '/').TrimStart('/');
+            while (normalized.StartsWith("./", StringComparison.Ordinal))
+            {
+                normalized = normalized.Substring(2);
+            }
+
+            if (normalized.StartsWith("levels/", StringComparison.OrdinalIgnoreCase))
+            {
+                return "levels/" + normalized.Substring("levels/".Length);
+            }
+
+            return "levels/" + normalized;
+        }
+
+        private static string NormalizePayloadJson(string payloadJson)
+        {
+            return string.IsNullOrEmpty(payloadJson) ? "{}" : payloadJson;
+        }
+
+        private static void DeleteWorkspaceFile(string fullPath)
+        {
+            if (!File.Exists(fullPath))
+            {
+                return;
+            }
+
+            string normalizedDataPath = NormalizeDirectoryPath(Application.dataPath);
+            if (fullPath.StartsWith(normalizedDataPath, StringComparison.OrdinalIgnoreCase))
+            {
+                string relativeToAssets = fullPath.Substring(normalizedDataPath.Length).Replace('\\', '/');
+                AssetDatabase.DeleteAsset("Assets/" + relativeToAssets);
+            }
+
+            if (File.Exists(fullPath))
+            {
+                File.Delete(fullPath);
+            }
+        }
+
         private void ReindexLevels()
         {
             for (int i = 0; i < Documents.Count; i++)
@@ -444,15 +761,53 @@ namespace PuzzleKit.GameEditor
             }
         }
 
-        private string GenerateUniqueLevelId()
+        private HashSet<string> CollectCurrentIds()
         {
-            HashSet<string> used = new HashSet<string>(StringComparer.Ordinal);
+            HashSet<string> used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < Documents.Count; i++)
             {
-                used.Add(Documents[i].Descriptor.id);
+                if (!string.IsNullOrWhiteSpace(Documents[i].Descriptor.id))
+                {
+                    used.Add(Documents[i].Descriptor.id);
+                }
             }
 
-            int number = Documents.Count + 1;
+            return used;
+        }
+
+        private void ResetState()
+        {
+            Documents.Clear();
+            _pendingDeletions.Clear();
+            _persistedIds.Clear();
+            Manifest = new LevelManifest();
+            RemoteConfig = new RemoteConfigData();
+        }
+
+        private static RemoteConfigData ReadRemoteConfig(string workspaceFullPath)
+        {
+            string remoteConfigPath = Path.Combine(workspaceFullPath, "remote_config.json");
+            if (File.Exists(remoteConfigPath))
+            {
+                return JsonConvert.DeserializeObject<RemoteConfigData>(File.ReadAllText(remoteConfigPath)) ?? new RemoteConfigData();
+            }
+
+            return new RemoteConfigData();
+        }
+
+        private string GenerateUniqueLevelId()
+        {
+            return GenerateUniqueLevelId(CollectCurrentIds(), Documents.Count);
+        }
+
+        private string GenerateUniqueLevelId(HashSet<string> used)
+        {
+            return GenerateUniqueLevelId(used, Documents.Count);
+        }
+
+        private static string GenerateUniqueLevelId(HashSet<string> used, int existingCount)
+        {
+            int number = Math.Max(existingCount, used.Count) + 1;
             string candidate = $"level_{number:000}";
             while (used.Contains(candidate))
             {

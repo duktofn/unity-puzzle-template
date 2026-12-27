@@ -12,8 +12,12 @@ namespace PuzzleKit.Core
         {
             using UnityWebRequest request = UnityWebRequest.Get(url);
             request.timeout = Mathf.Max(1, Mathf.CeilToInt(timeoutSeconds));
+            request.SetRequestHeader("Cache-Control", "no-cache");
 
-            using CancellationTokenSource timeoutCts = new CancellationTokenSource(TimeSpan.FromSeconds(Math.Max(0.1f, timeoutSeconds)));
+            using CancellationTokenSource timeoutCts = new CancellationTokenSource();
+            using IDisposable timeoutRegistration = timeoutCts.CancelAfterSlim(
+                TimeSpan.FromSeconds(Math.Max(0.1f, timeoutSeconds)),
+                DelayType.Realtime);
             using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
 
             await request.SendWebRequest().WithCancellation(linkedCts.Token);

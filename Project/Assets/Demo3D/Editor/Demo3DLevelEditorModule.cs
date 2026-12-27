@@ -117,6 +117,12 @@ namespace PuzzleKit.Demo3D.Editor
                 }
             }
 
+            if (new StackSortBoardLogic(data).IsWon)
+            {
+                error = "Level is already solved.";
+                return false;
+            }
+
             return true;
         }
 
@@ -127,17 +133,33 @@ namespace PuzzleKit.Demo3D.Editor
                 return;
             }
 
-            StackSortLevelData data = string.IsNullOrWhiteSpace(doc.PayloadJson)
-                ? JsonUtility.FromJson<StackSortLevelData>(CreateDefaultPayloadJson())
-                : JsonUtility.FromJson<StackSortLevelData>(doc.PayloadJson);
-
-            if (data == null)
+            StackSortLevelData data;
+            try
             {
-                EditorGUILayout.HelpBox("Invalid Stack Sort JSON payload.", MessageType.Error);
+                data = string.IsNullOrWhiteSpace(doc.PayloadJson)
+                    ? null
+                    : JsonUtility.FromJson<StackSortLevelData>(doc.PayloadJson);
+            }
+            catch (Exception ex)
+            {
+                EditorGUILayout.HelpBox($"Invalid Stack Sort JSON: {ex.Message}", MessageType.Error);
                 return;
             }
 
-            data.stacks ??= new List<StackColumnData>();
+            if (data == null || data.stacks == null || data.stacks.Count < 2)
+            {
+                EditorGUILayout.HelpBox(
+                    "Payload is not a valid Stack Sort level. Click below to initialize default stacks.",
+                    MessageType.Warning);
+                if (GUILayout.Button("Initialize Stack Sort Level"))
+                {
+                    doc.PayloadJson = CreateDefaultPayloadJson();
+                    doc.IsDirty = true;
+                }
+
+                return;
+            }
+
             bool changed = false;
 
             int newCapacity = Mathf.Clamp(EditorGUILayout.IntField("Stack Capacity", data.stackCapacity), 2, 8);

@@ -7,8 +7,8 @@ Compiles automatically when Firebase UPM packages (`com.google.firebase.app`, `c
 ## Install via UPM Git URL
 
 ```json
-"com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.2.0",
-"com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.2.0"
+"com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.3.0",
+"com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.3.0"
 ```
 
 ## Installing Official Firebase Unity SDK (`14.3.0`)

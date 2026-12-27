@@ -12,6 +12,7 @@ namespace PuzzleKit.Core
         private readonly ISceneNavigator _sceneNavigator;
         private readonly BootConfig _config;
         private readonly ISaveService _saveService;
+        private readonly BackgroundRetryRunner _retryRunner;
         private readonly ObservableProperty<float> _progress = new ObservableProperty<float>(0f);
         private readonly ObservableProperty<bool> _isCompleted = new ObservableProperty<bool>(false);
 
@@ -19,12 +20,14 @@ namespace PuzzleKit.Core
             IReadOnlyList<IBootTask> tasks,
             ISceneNavigator sceneNavigator,
             BootConfig config,
-            ISaveService saveService = null)
+            ISaveService saveService = null,
+            BackgroundRetryRunner retryRunner = null)
         {
             _tasks = tasks ?? Array.Empty<IBootTask>();
             _sceneNavigator = sceneNavigator;
             _config = config;
             _saveService = saveService;
+            _retryRunner = retryRunner;
         }
 
         public IReadOnlyObservableProperty<float> Progress => _progress;
@@ -71,15 +74,21 @@ namespace PuzzleKit.Core
                 await RunNetworkStageAsync(networkTasks, ct);
             }
 
+            if (_retryRunner != null && _retryRunner.PendingCount > 0)
+            {
+                _retryRunner.RunPendingAsync(CancellationToken.None).Forget();
+            }
+
             _progress.SetValue(0.9f);
             ResolvedNextScene = ResolveNextScene();
-            _progress.SetValue(1f);
-            _isCompleted.SetValue(true);
 
             if (!string.IsNullOrEmpty(ResolvedNextScene))
             {
                 await _sceneNavigator.LoadSceneAsync(ResolvedNextScene, ct);
             }
+
+            _progress.SetValue(1f);
+            _isCompleted.SetValue(true);
         }
 
         public string ResolveNextScene()
@@ -110,15 +119,18 @@ namespace PuzzleKit.Core
             float timeoutSeconds = _config != null ? Mathf.Max(0.1f, _config.NetworkStageTimeoutSeconds) : 4f;
             using CancellationTokenSource timeoutCts = new CancellationTokenSource();
             using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, timeoutCts.Token);
-            using IDisposable timeoutTimer = timeoutCts.CancelAfterSlim(TimeSpan.FromSeconds(timeoutSeconds));
+            using IDisposable timeoutTimer = timeoutCts.CancelAfterSlim(TimeSpan.FromSeconds(timeoutSeconds), DelayType.Realtime);
 
+            UniTask timeoutWait = UniTask.WaitUntilCanceled(linkedCts.Token);
             UniTask[] parallelTasks = new UniTask[networkTasks.Count];
             for (int i = 0; i < networkTasks.Count; i++)
             {
                 parallelTasks[i] = ExecuteNetworkTaskSafeAsync(networkTasks[i], linkedCts.Token, ct);
             }
 
-            await UniTask.WhenAll(parallelTasks);
+            UniTask allTasks = UniTask.WhenAll(parallelTasks);
+            await UniTask.WhenAny(allTasks, timeoutWait);
+            timeoutCts.Cancel();
             ct.ThrowIfCancellationRequested();
         }
 
@@ -134,7 +146,6 @@ namespace PuzzleKit.Core
             }
             catch (OperationCanceledException)
             {
-                throw;
             }
             catch (Exception ex)
             {

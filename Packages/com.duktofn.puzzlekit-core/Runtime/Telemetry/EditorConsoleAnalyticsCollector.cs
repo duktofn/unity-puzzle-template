@@ -8,7 +8,7 @@ namespace PuzzleKit.Core
     {
         public void Track(string eventName, IReadOnlyDictionary<string, object> parameters)
         {
-#if UNITY_EDITOR || DEBUG || PUZZLEKIT_DEBUG
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
             if (parameters == null || parameters.Count == 0)
             {
                 Debug.Log($"[Analytics] {eventName}");

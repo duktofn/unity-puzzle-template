@@ -17,6 +17,12 @@ namespace PuzzleKit.Core
 
         public FakeIapService(IapConfig config = null, PurchaseProcessor processor = null)
         {
+#if !UNITY_EDITOR && !DEBUG && !PUZZLEKIT_DEBUG && !PUZZLEKIT_ALLOW_FAKE_MONETIZATION
+            if (!UnityEngine.Debug.isDebugBuild)
+            {
+                throw new InvalidOperationException("Fake monetization service cannot be used in Release builds.");
+            }
+#endif
             _config = config;
             _processor = processor;
         }
@@ -81,7 +87,13 @@ namespace PuzzleKit.Core
             for (int i = 0; i < SimulatedRestoredIds.Count; i++)
             {
                 string productId = SimulatedRestoredIds[i];
-                _entitlements.Add(productId);
+                if (string.IsNullOrEmpty(productId))
+                {
+                    continue;
+                }
+
+                TrackEntitlementIfNonConsumable(productId);
+                _processor?.RestoreEntitlement(productId);
                 restored.Add(productId);
             }
 

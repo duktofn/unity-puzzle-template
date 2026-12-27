@@ -56,6 +56,8 @@ namespace PuzzleKit.Demo2D
             {
                 _boardView.Bind(Board);
             }
+
+            EvaluateCompletion();
         }
 
         public void Pause()
@@ -211,7 +213,10 @@ namespace PuzzleKit.Demo2D
             _isCompleted = true;
             _isPlaying = false;
             float duration = Mathf.Max(0f, Time.realtimeSinceStartup - _startTime);
-            Completed?.Invoke(new LevelOutcome(Board.IsWon, Board.MovesUsed, duration, _boostersUsed));
+            Dictionary<string, int> boostersSnapshot = _boostersUsed.Count > 0
+                ? new Dictionary<string, int>(_boostersUsed, StringComparer.Ordinal)
+                : null;
+            Completed?.Invoke(new LevelOutcome(Board.IsWon, Board.MovesUsed, duration, boostersSnapshot));
         }
 
         private void RecordBoosterUse(string boosterId)

@@ -1,4 +1,3 @@
-using System.Threading;
 using Cysharp.Threading.Tasks;
 using UnityEngine;
 
@@ -7,41 +6,48 @@ namespace PuzzleKit.Core
     public sealed class SaveLifecycleHook : MonoBehaviour
     {
         private ISaveService _saveService;
+        private SessionTracker _sessionTracker;
+        private ITimeService _timeService;
 
-        public void Initialize(ISaveService saveService)
+        public void Initialize(
+            ISaveService saveService,
+            SessionTracker sessionTracker = null,
+            ITimeService timeService = null)
         {
             _saveService = saveService;
+            _sessionTracker = sessionTracker;
+            _timeService = timeService;
         }
 
         private void OnApplicationPause(bool pauseStatus)
         {
             if (pauseStatus)
             {
-                TriggerSave(SaveReason.AppPause, destroyCancellationToken);
-            }
-        }
+                if (_saveService != null && _saveService.IsLoaded)
+                {
+                    _saveService.SaveImmediate(SaveReason.AppPause);
+                }
 
-        private void OnApplicationFocus(bool hasFocus)
-        {
-            if (!hasFocus)
+                _sessionTracker?.OnApplicationPause(true);
+            }
+            else
             {
-                TriggerSave(SaveReason.AppPause, destroyCancellationToken);
+                _sessionTracker?.OnApplicationPause(false);
+                if (_timeService != null)
+                {
+                    _timeService.SyncAsync(destroyCancellationToken).Forget();
+                }
             }
         }
 
         private void OnApplicationQuit()
         {
-            TriggerSave(SaveReason.AppQuit, CancellationToken.None);
-        }
-
-        private void TriggerSave(SaveReason reason, CancellationToken ct)
-        {
-            if (_saveService == null || !_saveService.IsLoaded)
+            if (_saveService != null && _saveService.IsLoaded)
             {
-                return;
+                _saveService.SaveImmediate(SaveReason.AppQuit);
             }
 
-            _saveService.SaveAsync(reason, ct).Forget();
+            _sessionTracker?.EndSession();
         }
     }
 }

@@ -36,6 +36,7 @@ namespace PuzzleKit.GameEditor
         private readonly List<ILevelPublisher> _publishers = new List<ILevelPublisher>();
         private readonly Dictionary<UnityEngine.Object, UnityEditor.Editor> _cachedEditors = new Dictionary<UnityEngine.Object, UnityEditor.Editor>();
         private readonly Dictionary<string, SolverResult> _solverResults = new Dictionary<string, SolverResult>(StringComparer.Ordinal);
+        private readonly Dictionary<Type, string> _selectedConfigPaths = new Dictionary<Type, string>();
 
         private string[] _allTabNames = BuiltInTabNames;
         private int _selectedTab;
@@ -58,6 +59,21 @@ namespace PuzzleKit.GameEditor
         private CancellationTokenSource _asyncCts;
         private bool _isBusy;
 
+        [InitializeOnLoadMethod]
+        private static void RegisterPlayModeStateReset()
+        {
+            EditorApplication.playModeStateChanged -= OnPlayModeStateChanged;
+            EditorApplication.playModeStateChanged += OnPlayModeStateChanged;
+        }
+
+        private static void OnPlayModeStateChanged(PlayModeStateChange state)
+        {
+            if (state == PlayModeStateChange.EnteredEditMode && EditorPrefs.HasKey(PlaytestLevelIdPrefKey))
+            {
+                EditorPrefs.DeleteKey(PlaytestLevelIdPrefKey);
+            }
+        }
+
         [MenuItem("Window/PuzzleKit/Game Editor")]
         public static void Open()
         {
@@ -74,9 +90,7 @@ namespace PuzzleKit.GameEditor
             }
 
             _workspace.SetWorkspacePath(_workspacePathInput);
-            _workspace.Load();
-            _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
-            _selectedLevelIndex = _workspace.Documents.Count > 0 ? 0 : -1;
+            TryLoadWorkspace(null);
         }
 
         private void OnDisable()
@@ -207,14 +221,17 @@ namespace PuzzleKit.GameEditor
                 GUILayout.Label("Workspace:", GUILayout.Width(72f));
                 _workspacePathInput = EditorGUILayout.TextField(_workspacePathInput, GUILayout.MinWidth(180f));
 
-                if (GUILayout.Button("Load", EditorStyles.toolbarButton, GUILayout.Width(50f)))
+                using (new EditorGUI.DisabledScope(_isBusy))
                 {
-                    LoadWorkspaceFromInput();
-                }
+                    if (GUILayout.Button("Load", EditorStyles.toolbarButton, GUILayout.Width(50f)))
+                    {
+                        LoadWorkspaceFromInput();
+                    }
 
-                if (GUILayout.Button("Save All", EditorStyles.toolbarButton, GUILayout.Width(64f)))
-                {
-                    SaveWorkspace();
+                    if (GUILayout.Button("Save All", EditorStyles.toolbarButton, GUILayout.Width(64f)))
+                    {
+                        SaveWorkspace();
+                    }
                 }
 
                 if (_modules.Count > 0)
@@ -235,9 +252,12 @@ namespace PuzzleKit.GameEditor
                     RunBulkExport();
                 }
 
-                if (GUILayout.Button("Bulk Import", EditorStyles.toolbarButton, GUILayout.Width(80f)))
+                using (new EditorGUI.DisabledScope(_isBusy))
                 {
-                    RunBulkImport();
+                    if (GUILayout.Button("Bulk Import", EditorStyles.toolbarButton, GUILayout.Width(80f)))
+                    {
+                        RunBulkImport();
+                    }
                 }
 
                 if (_publishers.Count > 1)
@@ -267,15 +287,18 @@ namespace PuzzleKit.GameEditor
             {
                 using (new EditorGUILayout.HorizontalScope())
                 {
-                    if (GUILayout.Button("Add"))
+                    using (new EditorGUI.DisabledScope(_isBusy))
                     {
-                        IGameLevelEditorModule module = GetSelectedModule();
-                        string defaultJson = module != null ? module.CreateDefaultPayloadJson() : "{}";
-                        _workspace.AddLevel(defaultJson);
-                        _selectedLevelIndex = _workspace.Documents.Count - 1;
+                        if (GUILayout.Button("Add"))
+                        {
+                            IGameLevelEditorModule module = GetSelectedModule();
+                            string defaultJson = module != null ? module.CreateDefaultPayloadJson() : "{}";
+                            _workspace.AddLevel(defaultJson);
+                            _selectedLevelIndex = _workspace.Documents.Count - 1;
+                        }
                     }
 
-                    using (new EditorGUI.DisabledScope(_selectedLevelIndex < 0 || _selectedLevelIndex >= _workspace.Documents.Count))
+                    using (new EditorGUI.DisabledScope(_isBusy || _selectedLevelIndex < 0 || _selectedLevelIndex >= _workspace.Documents.Count))
                     {
                         if (GUILayout.Button("Dup"))
                         {
@@ -384,9 +407,12 @@ namespace PuzzleKit.GameEditor
                     ValidateLevel(doc, module);
                 }
 
-                if (GUILayout.Button("Playtest Level"))
+                using (new EditorGUI.DisabledScope(_isBusy))
                 {
-                    PlaytestLevel(doc);
+                    if (GUILayout.Button("Playtest Level"))
+                    {
+                        PlaytestLevel(doc);
+                    }
                 }
             }
 
@@ -463,24 +489,19 @@ namespace PuzzleKit.GameEditor
             {
                 GUILayout.Label($"remote_config.json ({_workspace.WorkspaceAssetPath})", EditorStyles.boldLabel);
                 GUILayout.FlexibleSpace();
-                if (GUILayout.Button("Reload", EditorStyles.toolbarButton, GUILayout.Width(64f)))
+                using (new EditorGUI.DisabledScope(_isBusy))
                 {
-                    _workspace.Load();
-                    _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
-                    SetStatus("Reloaded remote_config.json.", MessageType.Info);
-                }
-
-                if (GUILayout.Button("Validate & Save", EditorStyles.toolbarButton, GUILayout.Width(110f)))
-                {
-                    if (_workspace.TryApplyRemoteConfigJson(_remoteConfigJsonBuffer, out string error))
+                    if (GUILayout.Button("Reload", EditorStyles.toolbarButton, GUILayout.Width(64f)))
                     {
-                        _workspace.SaveAll();
-                        _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
-                        SetStatus("Saved remote_config.json.", MessageType.Info);
+                        ReloadRemoteConfig();
                     }
-                    else
+
+                    if (GUILayout.Button("Validate & Save", EditorStyles.toolbarButton, GUILayout.Width(110f)))
                     {
-                        SetStatus($"Invalid Remote Config JSON: {error}", MessageType.Error);
+                        if (SaveWorkspace())
+                        {
+                            SetStatus("Saved remote_config.json.", MessageType.Info);
+                        }
                     }
                 }
             }
@@ -506,16 +527,46 @@ namespace PuzzleKit.GameEditor
             EditorGUILayout.Space(6f);
             EditorGUILayout.LabelField(typeof(T).Name, EditorStyles.boldLabel);
 
-            T asset = FindConfigAsset<T>();
-            if (asset == null)
+            string[] guids = AssetDatabase.FindAssets($"t:{typeof(T).Name}");
+            if (guids.Length == 0)
             {
                 EditorGUILayout.HelpBox($"No {typeof(T).Name} asset found in project.", MessageType.Warning);
                 if (GUILayout.Button($"Create {typeof(T).Name} in {DefaultConfigsFolder}/", GUILayout.Width(280f)))
                 {
-                    asset = CreateConfigAsset<T>(defaultFileName);
+                    return CreateConfigAsset<T>(defaultFileName);
                 }
 
-                return asset;
+                return null;
+            }
+
+            string[] paths = new string[guids.Length];
+            for (int i = 0; i < guids.Length; i++)
+            {
+                paths[i] = AssetDatabase.GUIDToAssetPath(guids[i]);
+            }
+
+            Array.Sort(paths, StringComparer.OrdinalIgnoreCase);
+
+            int selectedIndex = 0;
+            if (_selectedConfigPaths.TryGetValue(typeof(T), out string savedPath))
+            {
+                int foundIndex = Array.IndexOf(paths, savedPath);
+                if (foundIndex >= 0)
+                {
+                    selectedIndex = foundIndex;
+                }
+            }
+
+            if (paths.Length > 1)
+            {
+                selectedIndex = EditorGUILayout.Popup("Select Asset", selectedIndex, paths);
+            }
+
+            _selectedConfigPaths[typeof(T)] = paths[selectedIndex];
+            T asset = AssetDatabase.LoadAssetAtPath<T>(paths[selectedIndex]);
+            if (asset == null)
+            {
+                return null;
             }
 
             using (new EditorGUI.DisabledScope(true))
@@ -526,18 +577,6 @@ namespace PuzzleKit.GameEditor
             UnityEditor.Editor editor = GetOrCreateEditor(asset);
             editor.OnInspectorGUI();
             return asset;
-        }
-
-        private static T FindConfigAsset<T>() where T : ScriptableObject
-        {
-            string[] guids = AssetDatabase.FindAssets($"t:{typeof(T).Name}");
-            if (guids.Length == 0)
-            {
-                return null;
-            }
-
-            string path = AssetDatabase.GUIDToAssetPath(guids[0]);
-            return AssetDatabase.LoadAssetAtPath<T>(path);
         }
 
         private static T CreateConfigAsset<T>(string fileName) where T : ScriptableObject
@@ -585,6 +624,59 @@ namespace PuzzleKit.GameEditor
                 : null;
         }
 
+        private bool TryLoadWorkspace(string successMessage)
+        {
+            try
+            {
+                _workspace.Load();
+                _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
+                _selectedLevelIndex = _workspace.Documents.Count > 0 ? 0 : -1;
+                if (!string.IsNullOrEmpty(successMessage))
+                {
+                    SetStatus(successMessage, MessageType.Info);
+                }
+
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
+                _selectedLevelIndex = -1;
+                SetStatus($"Load failed: {ex.Message}", MessageType.Error);
+                return false;
+            }
+        }
+
+        private void ReloadRemoteConfig()
+        {
+            try
+            {
+                _workspace.ReloadRemoteConfig();
+                _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
+                SetStatus("Reloaded remote_config.json.", MessageType.Info);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Reload failed: {ex.Message}", MessageType.Error);
+            }
+        }
+
+        private bool TryApplyPendingRemoteConfig()
+        {
+            if (_remoteConfigJsonBuffer == null)
+            {
+                return true;
+            }
+
+            if (!_workspace.TryApplyRemoteConfigJson(_remoteConfigJsonBuffer, out string error))
+            {
+                SetStatus($"Invalid Remote Config JSON: {error}", MessageType.Error);
+                return false;
+            }
+
+            return true;
+        }
+
         private void LoadWorkspaceFromInput()
         {
             if (!GameEditorWorkspace.IsValidAssetsRelativePath(_workspacePathInput))
@@ -595,24 +687,31 @@ namespace PuzzleKit.GameEditor
 
             _workspace.SetWorkspacePath(_workspacePathInput);
             EditorPrefs.SetString(WorkspacePathPrefKey, _workspace.WorkspaceAssetPath);
-            _workspace.Load();
-            _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
-            _selectedLevelIndex = _workspace.Documents.Count > 0 ? 0 : -1;
             _solverResults.Clear();
-            SetStatus($"Loaded {_workspace.Documents.Count} level(s) from {_workspace.WorkspaceAssetPath}.", MessageType.Info);
+            if (TryLoadWorkspace(null))
+            {
+                SetStatus($"Loaded {_workspace.Documents.Count} level(s) from {_workspace.WorkspaceAssetPath}.", MessageType.Info);
+            }
         }
 
-        private void SaveWorkspace()
+        private bool SaveWorkspace()
         {
+            if (!TryApplyPendingRemoteConfig())
+            {
+                return false;
+            }
+
             try
             {
                 _workspace.SaveAll();
                 _remoteConfigJsonBuffer = _workspace.SerializeRemoteConfigJson();
                 SetStatus($"Saved {_workspace.Documents.Count} level(s) to {_workspace.WorkspaceAssetPath}.", MessageType.Info);
+                return true;
             }
             catch (Exception ex)
             {
                 SetStatus($"Save failed: {ex.Message}", MessageType.Error);
+                return false;
             }
         }
 
@@ -638,7 +737,11 @@ namespace PuzzleKit.GameEditor
 
         private void PlaytestLevel(LevelDocument doc)
         {
-            SaveWorkspace();
+            if (!SaveWorkspace())
+            {
+                return;
+            }
+
             EditorPrefs.SetString(PlaytestLevelIdPrefKey, doc.Descriptor.id);
             EditorApplication.isPlaying = true;
         }
@@ -670,33 +773,63 @@ namespace PuzzleKit.GameEditor
                 return;
             }
 
-            int count = _workspace.BulkImportJson(folder);
-            if (_selectedLevelIndex < 0 && _workspace.Documents.Count > 0)
+            try
             {
-                _selectedLevelIndex = 0;
-            }
+                int count = _workspace.BulkImportJson(folder);
+                if (_selectedLevelIndex < 0 && _workspace.Documents.Count > 0)
+                {
+                    _selectedLevelIndex = 0;
+                }
 
-            SetStatus($"Imported {count} level(s) from '{folder}'. Click Save All to persist.", MessageType.Info);
+                SetStatus($"Imported {count} level(s) from '{folder}'. Click Save All to persist.", MessageType.Info);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Bulk import failed: {ex.Message}", MessageType.Error);
+            }
         }
 
         private async UniTaskVoid SolveSingleLevelAsync(LevelDocument doc)
         {
             ILevelSolver solver = _solvers[_selectedSolverIndex];
             BeginAsyncOperation();
+            CancellationToken outerCt = _asyncCts.Token;
             try
             {
-                SolverResult result = await solver.SolveAsync(doc.PayloadJson ?? string.Empty, DefaultSolverTimeout, _asyncCts.Token);
-                _solverResults[doc.Descriptor.id] = result;
+                SolverResult result;
+                using (CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(outerCt))
+                {
+                    linkedCts.CancelAfter(DefaultSolverTimeout);
+                    try
+                    {
+                        result = await solver.SolveAsync(doc.PayloadJson ?? string.Empty, DefaultSolverTimeout, linkedCts.Token);
+                    }
+                    catch (OperationCanceledException) when (!outerCt.IsCancellationRequested)
+                    {
+                        result = new SolverResult(false, -1, true, "Timed out.");
+                    }
+                }
+
+                string levelId = doc.Descriptor != null ? doc.Descriptor.id : string.Empty;
+                if (!string.IsNullOrEmpty(levelId))
+                {
+                    _solverResults[levelId] = result;
+                }
+
                 string status = result.TimedOut
-                    ? $"'{doc.Descriptor.id}' timed out: {result.Summary}"
+                    ? $"'{levelId}' timed out: {result.Summary}"
                     : result.IsSolvable
-                        ? $"'{doc.Descriptor.id}' solvable in {result.MinMoves} moves. {result.Summary}"
-                        : $"'{doc.Descriptor.id}' UNSOLVABLE. {result.Summary}";
+                        ? $"'{levelId}' solvable in {result.MinMoves} moves. {result.Summary}"
+                        : $"'{levelId}' UNSOLVABLE. {result.Summary}";
                 SetStatus(status, result.IsSolvable ? MessageType.Info : MessageType.Warning);
             }
             catch (OperationCanceledException)
             {
                 SetStatus("Solver cancelled.", MessageType.Warning);
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Solver error: {ex.Message}", MessageType.Error);
             }
             finally
             {
@@ -717,8 +850,13 @@ namespace PuzzleKit.GameEditor
                     _asyncCts.Token,
                     (completed, total, doc, result) =>
                     {
-                        _solverResults[doc.Descriptor.id] = result;
-                        SetStatus($"Solving {completed}/{total}: {doc.Descriptor.id}...", MessageType.Info);
+                        string levelId = doc.Descriptor != null ? doc.Descriptor.id : string.Empty;
+                        if (!string.IsNullOrEmpty(levelId))
+                        {
+                            _solverResults[levelId] = result;
+                        }
+
+                        SetStatus($"Solving {completed}/{total}: {levelId}...", MessageType.Info);
                     });
 
                 SetStatus(
@@ -729,6 +867,10 @@ namespace PuzzleKit.GameEditor
             {
                 SetStatus("Batch solve cancelled.", MessageType.Warning);
             }
+            catch (Exception ex)
+            {
+                SetStatus($"Batch solve error: {ex.Message}", MessageType.Error);
+            }
             finally
             {
                 EndAsyncOperation();
@@ -737,6 +879,11 @@ namespace PuzzleKit.GameEditor
 
         private async UniTaskVoid PublishBundleAsync()
         {
+            if (!TryApplyPendingRemoteConfig())
+            {
+                return;
+            }
+
             ILevelPublisher publisher = _publishers[_selectedPublisherIndex];
             BeginAsyncOperation();
             try
@@ -751,6 +898,10 @@ namespace PuzzleKit.GameEditor
             {
                 SetStatus("Publish cancelled.", MessageType.Warning);
             }
+            catch (Exception ex)
+            {
+                SetStatus($"Publish failed: {ex.Message}", MessageType.Error);
+            }
             finally
             {
                 EndAsyncOperation();
@@ -759,7 +910,7 @@ namespace PuzzleKit.GameEditor
 
         private string GetSolverTag(string levelId)
         {
-            if (!_solverResults.TryGetValue(levelId, out SolverResult result))
+            if (string.IsNullOrEmpty(levelId) || !_solverResults.TryGetValue(levelId, out SolverResult result))
             {
                 return string.Empty;
             }

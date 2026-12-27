@@ -21,13 +21,20 @@ namespace PuzzleKit.Core
         private readonly string _tmpPath;
         private readonly string _bakPath;
         private readonly Dictionary<string, ISaveSection> _sections = new Dictionary<string, ISaveSection>(StringComparer.Ordinal);
-        private readonly SemaphoreSlim _ioLock = new SemaphoreSlim(1, 1);
+        private readonly object _fileIoLock = new object();
         private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
         private CancellationTokenSource _debounceCts;
+        private long _writeVersion;
+        private long _appliedVersion;
+        private long _invalidatedVersion;
+        private int _batchDepth;
+        private bool _hasPendingBatchSave;
+        private SaveReason _pendingBatchReason;
         private bool _isDisposed;
 
         public bool IsLoaded { get; private set; }
         public PlayerSaveState State { get; private set; }
+        public event Action StateReloaded;
 
         public JsonSaveService(
             string saveDirectory,
@@ -52,33 +59,91 @@ namespace PuzzleKit.Core
 
         public async UniTask LoadAsync(CancellationToken ct)
         {
-            int targetVersion = _config.CurrentSchemaVersion;
-            string key = _config.ObfuscationKey;
-
-            await _ioLock.WaitAsync(ct);
-            try
+            if (_isDisposed)
             {
+                return;
+            }
+
+            if (!TryCreateLinkedCts(ct, out CancellationTokenSource linkedCts))
+            {
+                return;
+            }
+
+            using (linkedCts)
+            {
+                int targetVersion = _config.CurrentSchemaVersion;
+                string key = _config.ObfuscationKey;
+                CancellationToken effectiveCt = linkedCts.Token;
+                effectiveCt.ThrowIfCancellationRequested();
+                CancelDebounce();
+                long opVersion = Interlocked.Increment(ref _writeVersion);
+
                 PlayerSaveState loaded;
 #if UNITY_WEBGL
-                loaded = ReadWithFallback(targetVersion, key);
+                lock (_fileIoLock)
+                {
+                    effectiveCt.ThrowIfCancellationRequested();
+                    loaded = ReadWithFallback(targetVersion, key);
+                    effectiveCt.ThrowIfCancellationRequested();
+                    _appliedVersion = Math.Max(_appliedVersion, opVersion);
+                    _invalidatedVersion = Math.Max(_invalidatedVersion, opVersion);
+                }
 #else
-                loaded = await Task.Run(() => ReadWithFallback(targetVersion, key), ct);
+                loaded = await Task.Run(() =>
+                {
+                    lock (_fileIoLock)
+                    {
+                        effectiveCt.ThrowIfCancellationRequested();
+                        PlayerSaveState read = ReadWithFallback(targetVersion, key);
+                        effectiveCt.ThrowIfCancellationRequested();
+                        _appliedVersion = Math.Max(_appliedVersion, opVersion);
+                        _invalidatedVersion = Math.Max(_invalidatedVersion, opVersion);
+                        return read;
+                    }
+                }, effectiveCt);
 #endif
+                if (_isDisposed || Interlocked.Read(ref _writeVersion) != opVersion)
+                {
+                    return;
+                }
+
+                ct.ThrowIfCancellationRequested();
+
                 State = loaded;
                 IsLoaded = true;
                 RestoreRegisteredSections();
             }
-            finally
-            {
-                _ioLock.Release();
-            }
+
+            StateReloaded?.Invoke();
         }
 
-        public async UniTask SaveAsync(SaveReason reason, CancellationToken ct)
+        public async UniTask<bool> SaveAsync(SaveReason reason, CancellationToken ct)
         {
-            await _ioLock.WaitAsync(ct);
-            try
+            if (!IsLoaded || _isDisposed)
             {
+                _messageBus?.Publish(new SaveCompletedMessage(reason, false));
+                return false;
+            }
+
+            if (_batchDepth > 0)
+            {
+                ct.ThrowIfCancellationRequested();
+                _hasPendingBatchSave = true;
+                _pendingBatchReason = reason;
+                return true;
+            }
+
+            if (!TryCreateLinkedCts(ct, out CancellationTokenSource linkedCts))
+            {
+                _messageBus?.Publish(new SaveCompletedMessage(reason, false));
+                return false;
+            }
+
+            bool succeeded = false;
+            using (linkedCts)
+            {
+                CancellationToken effectiveCt = linkedCts.Token;
+                effectiveCt.ThrowIfCancellationRequested();
                 int targetVersion = _config.CurrentSchemaVersion;
                 bool obfuscate = _config.EnableObfuscation;
                 string key = _config.ObfuscationKey;
@@ -87,16 +152,42 @@ namespace PuzzleKit.Core
                 State.updatedUtc = DateTime.UtcNow.ToString("O");
                 CaptureRegisteredSections();
                 string plainJson = JsonConvert.SerializeObject(State, Formatting.None);
+                long writeVersion = Interlocked.Increment(ref _writeVersion);
 
-                bool succeeded = false;
                 try
                 {
 #if UNITY_WEBGL
-                    WriteAtomic(plainJson, targetVersion, obfuscate, key);
+                    lock (_fileIoLock)
+                    {
+                        effectiveCt.ThrowIfCancellationRequested();
+                        if (writeVersion > _appliedVersion)
+                        {
+                            WriteAtomic(plainJson, targetVersion, obfuscate, key);
+                            _appliedVersion = writeVersion;
+                            succeeded = true;
+                        }
+                        else
+                        {
+                            succeeded = _invalidatedVersion < writeVersion;
+                        }
+                    }
 #else
-                    await Task.Run(() => WriteAtomic(plainJson, targetVersion, obfuscate, key), ct);
+                    succeeded = await Task.Run(() =>
+                    {
+                        lock (_fileIoLock)
+                        {
+                            effectiveCt.ThrowIfCancellationRequested();
+                            if (writeVersion > _appliedVersion)
+                            {
+                                WriteAtomic(plainJson, targetVersion, obfuscate, key);
+                                _appliedVersion = writeVersion;
+                                return true;
+                            }
+
+                            return _invalidatedVersion < writeVersion;
+                        }
+                    }, effectiveCt);
 #endif
-                    succeeded = true;
                 }
                 catch (OperationCanceledException)
                 {
@@ -106,13 +197,68 @@ namespace PuzzleKit.Core
                 {
                     Debug.LogError($"[JsonSaveService] Failed to save ({reason}): {ex.Message}");
                 }
+            }
 
-                _messageBus?.Publish(new SaveCompletedMessage(reason, succeeded));
-            }
-            finally
+            _messageBus?.Publish(new SaveCompletedMessage(reason, succeeded));
+            return succeeded;
+        }
+
+        public bool SaveImmediate(SaveReason reason)
+        {
+            CancelDebounce();
+            if (!IsLoaded || _isDisposed)
             {
-                _ioLock.Release();
+                _messageBus?.Publish(new SaveCompletedMessage(reason, false));
+                return false;
             }
+
+            bool succeeded = false;
+            int targetVersion = _config.CurrentSchemaVersion;
+            bool obfuscate = _config.EnableObfuscation;
+            string key = _config.ObfuscationKey;
+
+            State.schemaVersion = targetVersion;
+            State.updatedUtc = DateTime.UtcNow.ToString("O");
+            CaptureRegisteredSections();
+            string plainJson = JsonConvert.SerializeObject(State, Formatting.None);
+            long writeVersion = Interlocked.Increment(ref _writeVersion);
+
+            try
+            {
+                lock (_fileIoLock)
+                {
+                    if (writeVersion > _appliedVersion)
+                    {
+                        WriteAtomic(plainJson, targetVersion, obfuscate, key);
+                        _appliedVersion = writeVersion;
+                    }
+
+                    succeeded = _invalidatedVersion < writeVersion;
+                }
+
+                if (succeeded)
+                {
+                    _hasPendingBatchSave = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[JsonSaveService] Failed to save immediately ({reason}): {ex.Message}");
+            }
+
+            _messageBus?.Publish(new SaveCompletedMessage(reason, succeeded));
+            return succeeded;
+        }
+
+        public IDisposable BeginSaveBatch(bool autoSaveOnDispose = true)
+        {
+            if (_isDisposed)
+            {
+                return NoOpDisposable.Instance;
+            }
+
+            _batchDepth++;
+            return new SaveBatchScope(this, autoSaveOnDispose);
         }
 
         public void RegisterSection(ISaveSection section)
@@ -125,7 +271,7 @@ namespace PuzzleKit.Core
             _sections[section.SectionKey] = section;
             if (IsLoaded && State.customSections.TryGetValue(section.SectionKey, out string json) && !string.IsNullOrEmpty(json))
             {
-                section.DeserializeJson(json);
+                DeserializeSectionSafe(section, json);
             }
         }
 
@@ -139,28 +285,49 @@ namespace PuzzleKit.Core
 
         public void RequestDebouncedSave(SaveReason reason)
         {
-            if (_isDisposed)
+            if (!IsLoaded || _isDisposed)
             {
                 return;
             }
 
+            if (_batchDepth > 0)
+            {
+                _hasPendingBatchSave = true;
+                _pendingBatchReason = reason;
+                return;
+            }
+
             CancelDebounce();
-            _debounceCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+            if (!TryCreateLinkedCts(CancellationToken.None, out _debounceCts))
+            {
+                return;
+            }
+
             RunDebouncedSaveAsync(reason, _config.SettingsDebounceSeconds, _debounceCts.Token).Forget();
         }
 
         public void WipeAll()
         {
             CancelDebounce();
-            DeleteFileIfExists(_mainPath);
-            DeleteFileIfExists(_bakPath);
-            DeleteFileIfExists(_tmpPath);
+            _hasPendingBatchSave = false;
+            long opVersion = Interlocked.Increment(ref _writeVersion);
+
+            lock (_fileIoLock)
+            {
+                DeleteFileIfExists(_mainPath);
+                DeleteFileIfExists(_bakPath);
+                DeleteFileIfExists(_tmpPath);
+                _appliedVersion = Math.Max(_appliedVersion, opVersion);
+                _invalidatedVersion = Math.Max(_invalidatedVersion, opVersion);
+            }
 
             State = CreateDefaultState(_config.CurrentSchemaVersion);
             foreach (ISaveSection section in _sections.Values)
             {
                 section.ResetToDefault();
             }
+
+            StateReloaded?.Invoke();
         }
 
         public void Dispose()
@@ -173,8 +340,37 @@ namespace PuzzleKit.Core
             _isDisposed = true;
             CancelDebounce();
             _disposeCts.Cancel();
+
+            long opVersion = Interlocked.Increment(ref _writeVersion);
+            lock (_fileIoLock)
+            {
+                _appliedVersion = Math.Max(_appliedVersion, opVersion);
+                _invalidatedVersion = Math.Max(_invalidatedVersion, opVersion);
+            }
+
             _disposeCts.Dispose();
-            _ioLock.Dispose();
+        }
+
+        private bool TryCreateLinkedCts(CancellationToken ct, out CancellationTokenSource linkedCts)
+        {
+            if (_isDisposed)
+            {
+                linkedCts = null;
+                return false;
+            }
+
+            try
+            {
+                linkedCts = ct.CanBeCanceled
+                    ? CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token)
+                    : CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token);
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                linkedCts = null;
+                return false;
+            }
         }
 
         private async UniTaskVoid RunDebouncedSaveAsync(SaveReason reason, float delaySeconds, CancellationToken ct)
@@ -321,7 +517,14 @@ namespace PuzzleKit.Core
         {
             foreach (ISaveSection section in _sections.Values)
             {
-                State.customSections[section.SectionKey] = section.SerializeJson();
+                try
+                {
+                    State.customSections[section.SectionKey] = section.SerializeJson();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogError($"[JsonSaveService] Failed serializing section '{section.SectionKey}': {ex.Message}");
+                }
             }
         }
 
@@ -331,11 +534,43 @@ namespace PuzzleKit.Core
             {
                 if (State.customSections.TryGetValue(section.SectionKey, out string json) && !string.IsNullOrEmpty(json))
                 {
-                    section.DeserializeJson(json);
+                    DeserializeSectionSafe(section, json);
                 }
                 else
                 {
                     section.ResetToDefault();
+                }
+            }
+        }
+
+        private static void DeserializeSectionSafe(ISaveSection section, string json)
+        {
+            try
+            {
+                section.DeserializeJson(json);
+            }
+            catch (Exception ex)
+            {
+                Debug.LogError($"[JsonSaveService] Failed deserializing section '{section.SectionKey}': {ex.Message}");
+                section.ResetToDefault();
+            }
+        }
+
+        private void EndSaveBatch(bool autoSaveOnDispose)
+        {
+            if (_batchDepth <= 0)
+            {
+                return;
+            }
+
+            _batchDepth--;
+            if (_batchDepth == 0 && _hasPendingBatchSave)
+            {
+                SaveReason reason = _pendingBatchReason;
+                _hasPendingBatchSave = false;
+                if (autoSaveOnDispose && IsLoaded && !_isDisposed)
+                {
+                    SaveAsync(reason, CancellationToken.None).Forget();
                 }
             }
         }
@@ -386,6 +621,24 @@ namespace PuzzleKit.Core
             if (File.Exists(path))
             {
                 File.Delete(path);
+            }
+        }
+
+        private sealed class SaveBatchScope : IDisposable
+        {
+            private JsonSaveService _owner;
+            private readonly bool _autoSaveOnDispose;
+
+            public SaveBatchScope(JsonSaveService owner, bool autoSaveOnDispose)
+            {
+                _owner = owner;
+                _autoSaveOnDispose = autoSaveOnDispose;
+            }
+
+            public void Dispose()
+            {
+                JsonSaveService owner = Interlocked.Exchange(ref _owner, null);
+                owner?.EndSaveBatch(_autoSaveOnDispose);
             }
         }
     }

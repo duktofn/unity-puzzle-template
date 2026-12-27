@@ -5,9 +5,10 @@ Zero-edit core runtime, contracts, services, Editor validator, build scripts, an
 ## Install via UPM Git URL
 
 ```json
-"com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.2.1"
+"com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.3.0"
 ```
 
-Includes pooled UI currency FX components (`CurrencyFlyAnimation`, `CurrencyScatterAnimation`), `UIGameFeelPlayer`, Save, Economy, Rewards, Events, Levels/CDN Sync, Ads/IAP/Analytics contracts, and Editor Validator/Build Scripts.
-Required peer packages in your game's `Packages/manifest.json`: `com.cysharp.unitask`, `jp.hadashikick.vcontainer`, `com.kyrylokuzyk.primetween`.
+Includes Save, Economy, Rewards, Events, Levels/CDN Sync, Ads/IAP/Analytics contracts, and Editor Validator/Build Scripts.
+UI game feel presets and pooled currency FX live in `com.duktofn.puzzlekit-game-feel`.
+Required peer packages in your game's `Packages/manifest.json`: `com.cysharp.unitask`, `jp.hadashikick.vcontainer`.
 Run **Window > PuzzleKit > Setup & Dependency Validator** after importing.

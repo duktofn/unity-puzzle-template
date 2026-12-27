@@ -12,6 +12,7 @@ namespace PuzzleKit.Demo3D.Editor
     public sealed class Demo3DLevelSolver : ILevelSolver
     {
         private const int YieldBatchSize = 256;
+        private const int MaxVisitedStates = 100_000;
 
         public string SolverName => "Demo3D Stack Sort BFS";
 
@@ -137,6 +138,11 @@ namespace PuzzleKit.Demo3D.Editor
                         string key = Canonicalize(next, sortBuffer, sb);
                         if (visited.Add(key))
                         {
+                            if (visited.Count >= MaxVisitedStates)
+                            {
+                                return new SolverResult(false, -1, true, $"State limit ({MaxVisitedStates}) reached after exploring {expanded} states.");
+                            }
+
                             queue.Enqueue((next, nextDepth));
                         }
                     }

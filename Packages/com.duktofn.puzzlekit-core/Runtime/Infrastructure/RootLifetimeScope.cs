@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
@@ -6,8 +7,17 @@ using VContainer.Unity;
 
 namespace PuzzleKit.Core
 {
+    [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
     public class RootLifetimeScope : LifetimeScope
     {
+        private static RootLifetimeScope _instance;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStaticState()
+        {
+            _instance = null;
+        }
+
         [SerializeField] private BootConfig _bootConfig;
         [SerializeField] private SaveConfig _saveConfig;
         [SerializeField] private AudioConfig _audioConfig;
@@ -25,8 +35,25 @@ namespace PuzzleKit.Core
 
         protected override void Awake()
         {
+            if (_instance != null && _instance != this)
+            {
+                Destroy(gameObject);
+                return;
+            }
+
+            _instance = this;
             DontDestroyOnLoad(gameObject);
             base.Awake();
+        }
+
+        protected override void OnDestroy()
+        {
+            if (_instance == this)
+            {
+                _instance = null;
+            }
+
+            base.OnDestroy();
         }
 
         protected override void Configure(IContainerBuilder builder)
@@ -94,9 +121,21 @@ namespace PuzzleKit.Core
                     .AsSelf();
 
                 builder.Register<HapticService>(Lifetime.Singleton).As<IHapticService>();
-                builder.Register(resolver => new SessionTracker(
-                    resolver.Resolve<IAnalyticsService>(),
-                    resolver.Resolve<ISaveService>()), Lifetime.Singleton);
+                builder.Register(resolver =>
+                {
+                    AdsManager adsManager = _adsConfig != null && _timeConfig != null
+                        ? resolver.Resolve<AdsManager>()
+                        : null;
+
+                    Func<int> interstitialProvider = adsManager != null ? () => adsManager.SessionInterstitialCount : (Func<int>)null;
+                    Func<int> rewardedProvider = adsManager != null ? () => adsManager.SessionRewardedCount : (Func<int>)null;
+
+                    return new SessionTracker(
+                        resolver.Resolve<IAnalyticsService>(),
+                        resolver.Resolve<ISaveService>(),
+                        interstitialCountProvider: interstitialProvider,
+                        rewardedCountProvider: rewardedProvider);
+                }, Lifetime.Singleton);
 
                 builder.Register<SaveLoadBootTask>(Lifetime.Singleton).As<IBootTask>();
                 builder.Register<SessionStartBootTask>(Lifetime.Singleton).As<IBootTask>();
@@ -216,7 +255,22 @@ namespace PuzzleKit.Core
                 resolver.Resolve<IReadOnlyList<IBootTask>>(),
                 resolver.Resolve<ISceneNavigator>(),
                 _bootConfig,
-                _saveConfig != null ? resolver.Resolve<ISaveService>() : null), Lifetime.Singleton);
+                _saveConfig != null ? resolver.Resolve<ISaveService>() : null,
+                resolver.Resolve<BackgroundRetryRunner>()), Lifetime.Singleton);
+
+            builder.RegisterBuildCallback(resolver =>
+            {
+                SaveLifecycleHook hook = GetComponent<SaveLifecycleHook>();
+                if (hook == null)
+                {
+                    hook = gameObject.AddComponent<SaveLifecycleHook>();
+                }
+
+                ISaveService saveService = _saveConfig != null ? resolver.Resolve<ISaveService>() : null;
+                SessionTracker sessionTracker = _saveConfig != null ? resolver.Resolve<SessionTracker>() : null;
+                ITimeService timeService = _timeConfig != null ? resolver.Resolve<ITimeService>() : null;
+                hook.Initialize(saveService, sessionTracker, timeService);
+            });
         }
 
         protected virtual void ConfigureMonetizationServices(IContainerBuilder builder)

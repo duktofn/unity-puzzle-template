@@ -4,10 +4,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
+using UnityEngine;
 
 namespace PuzzleKit.Core
 {
-    public sealed class LevelFlowController : IAsyncDisposable
+    public sealed class LevelFlowController : IAsyncDisposable, IDisposable
     {
         private readonly ILevelDataProvider _dataProvider;
         private readonly IGameplayFactory _gameplayFactory;
@@ -17,10 +18,17 @@ namespace PuzzleKit.Core
         private readonly IInventoryService _inventoryService;
         private readonly Dictionary<string, int> _attemptBoosters = new Dictionary<string, int>(StringComparer.Ordinal);
 
+        private int _operationVersion;
+        private bool _isTransitioning;
+        private bool _isBoosterInFlight;
+        private bool _isReviving;
         private int _reviveCountInAttempt;
         private int _failCountPrior;
         private bool _hasPendingLose;
         private LevelOutcome _pendingLoseOutcome;
+        private bool _captureDeferredOutcome;
+        private bool _hasDeferredOutcome;
+        private LevelOutcome _deferredOutcome;
 
         public LevelFlowState State { get; private set; } = LevelFlowState.Idle;
         public LevelDescriptor CurrentDescriptor { get; private set; }
@@ -55,42 +63,141 @@ namespace PuzzleKit.Core
 
         public async UniTask StartLevelByIndexAsync(int index, CancellationToken ct)
         {
-            await DisposeCurrentSessionAsync();
-            SetState(LevelFlowState.Loading);
+            int version = ++_operationVersion;
+            _isTransitioning = true;
+            _isBoosterInFlight = false;
+            _isReviving = false;
+            _hasPendingLose = false;
+            _captureDeferredOutcome = false;
+            _hasDeferredOutcome = false;
 
-            LevelManifest manifest = await _dataProvider.GetManifestAsync(ct);
-            LevelDescriptor descriptor = LevelIndexResolver.Resolve(manifest, index, out bool isComingSoon);
-            if (isComingSoon || descriptor == null)
+            ILevelSession pendingSession = null;
+            try
             {
-                CurrentDescriptor = null;
+                await DisposeCurrentSessionAsync();
+                if (_operationVersion != version)
+                {
+                    return;
+                }
+
+                SetState(LevelFlowState.Loading);
+                if (_operationVersion != version)
+                {
+                    return;
+                }
+
+                LevelManifest manifest = await _dataProvider.GetManifestAsync(ct);
+                if (_operationVersion != version)
+                {
+                    return;
+                }
+
+                LevelDescriptor descriptor = LevelIndexResolver.Resolve(manifest, index, out bool isComingSoon);
+                if (isComingSoon || descriptor == null)
+                {
+                    CurrentDescriptor = null;
+                    CurrentLevelIndex = index;
+                    SetState(LevelFlowState.ComingSoon);
+                    if (_operationVersion == version)
+                    {
+                        ComingSoonReached?.Invoke();
+                    }
+
+                    return;
+                }
+
+                string levelJson = await _dataProvider.LoadLevelJsonAsync(descriptor.id, ct);
+                if (_operationVersion != version)
+                {
+                    return;
+                }
+
+                pendingSession = await _gameplayFactory.CreateSessionAsync(descriptor, ct);
+                if (_operationVersion != version)
+                {
+                    if (pendingSession != null)
+                    {
+                        await pendingSession.DisposeAsync();
+                        pendingSession = null;
+                    }
+
+                    return;
+                }
+
+                LevelStatEntry stat = GetOrCreateLevelStat(descriptor.id);
+                _failCountPrior = stat.fails;
+                stat.attempts++;
+                int attemptNumber = stat.attempts;
+
+                _attemptBoosters.Clear();
+                _reviveCountInAttempt = 0;
+                _hasPendingLose = false;
+
+                CurrentDescriptor = descriptor;
                 CurrentLevelIndex = index;
-                SetState(LevelFlowState.ComingSoon);
-                ComingSoonReached?.Invoke();
+
+                TrackLevelStart(descriptor.id, index, attemptNumber);
+
+                await pendingSession.LoadAsync(new LevelContext(descriptor, levelJson, attemptNumber), ct);
+                if (_operationVersion != version)
+                {
+                    await pendingSession.DisposeAsync();
+                    pendingSession = null;
+                    return;
+                }
+
+                ILevelSession session = pendingSession;
+                pendingSession = null;
+                CurrentSession = session;
+                session.Completed += OnSessionCompleted;
+
+                _captureDeferredOutcome = true;
+                try
+                {
+                    session.StartLevel();
+                }
+                finally
+                {
+                    if (_operationVersion == version)
+                    {
+                        _captureDeferredOutcome = false;
+                    }
+                }
+            }
+            catch
+            {
+                if (pendingSession != null)
+                {
+                    await pendingSession.DisposeAsync();
+                }
+
+                if (_operationVersion == version)
+                {
+                    _hasDeferredOutcome = false;
+                    await DisposeCurrentSessionAsync();
+                    if (_operationVersion == version)
+                    {
+                        SetState(LevelFlowState.Idle);
+                    }
+                }
+
+                throw;
+            }
+            finally
+            {
+                if (_operationVersion == version)
+                {
+                    _isTransitioning = false;
+                }
+            }
+
+            if (_operationVersion != version)
+            {
                 return;
             }
 
-            string levelJson = await _dataProvider.LoadLevelJsonAsync(descriptor.id, ct);
-            ILevelSession session = await _gameplayFactory.CreateSessionAsync(descriptor, ct);
-
-            LevelStatEntry stat = GetOrCreateLevelStat(descriptor.id);
-            _failCountPrior = stat.fails;
-            stat.attempts++;
-            int attemptNumber = stat.attempts;
-
-            _attemptBoosters.Clear();
-            _reviveCountInAttempt = 0;
-            _hasPendingLose = false;
-
-            CurrentDescriptor = descriptor;
-            CurrentLevelIndex = index;
-            CurrentSession = session;
-            session.Completed += OnSessionCompleted;
-
-            TrackLevelStart(descriptor.id, index, attemptNumber);
-
-            await session.LoadAsync(new LevelContext(descriptor, levelJson, attemptNumber), ct);
-            session.StartLevel();
             SetState(LevelFlowState.Playing);
+            DispatchDeferredOutcomeIfPending(version);
         }
 
         public void Pause()
@@ -117,29 +224,80 @@ namespace PuzzleKit.Core
 
         public async UniTask RestartAsync(CancellationToken ct)
         {
-            if (CurrentSession == null || CurrentDescriptor == null)
+            if (_isTransitioning || CurrentSession == null || CurrentDescriptor == null || State == LevelFlowState.Loading)
             {
                 return;
             }
 
-            _attemptBoosters.Clear();
-            _reviveCountInAttempt = 0;
+            int version = ++_operationVersion;
+            _isTransitioning = true;
+            _isBoosterInFlight = false;
+            _isReviving = false;
             _hasPendingLose = false;
+            _captureDeferredOutcome = false;
+            _hasDeferredOutcome = false;
 
-            LevelStatEntry stat = GetOrCreateLevelStat(CurrentDescriptor.id);
-            _failCountPrior = stat.fails;
-            stat.attempts++;
+            try
+            {
+                _attemptBoosters.Clear();
+                _reviveCountInAttempt = 0;
 
-            TrackLevelStart(CurrentDescriptor.id, CurrentLevelIndex, stat.attempts);
+                LevelStatEntry stat = GetOrCreateLevelStat(CurrentDescriptor.id);
+                _failCountPrior = stat.fails;
+                stat.attempts++;
 
-            SetState(LevelFlowState.Loading);
-            await CurrentSession.RestartAsync(ct);
+                TrackLevelStart(CurrentDescriptor.id, CurrentLevelIndex, stat.attempts);
+
+                ILevelSession session = CurrentSession;
+                SetState(LevelFlowState.Loading);
+                if (_operationVersion != version)
+                {
+                    return;
+                }
+
+                _captureDeferredOutcome = true;
+                try
+                {
+                    await session.RestartAsync(ct);
+                }
+                finally
+                {
+                    if (_operationVersion == version)
+                    {
+                        _captureDeferredOutcome = false;
+                    }
+                }
+            }
+            catch
+            {
+                if (_operationVersion == version)
+                {
+                    _hasDeferredOutcome = false;
+                    SetState(LevelFlowState.Idle);
+                }
+
+                throw;
+            }
+            finally
+            {
+                if (_operationVersion == version)
+                {
+                    _isTransitioning = false;
+                }
+            }
+
+            if (_operationVersion != version)
+            {
+                return;
+            }
+
             SetState(LevelFlowState.Playing);
+            DispatchDeferredOutcomeIfPending(version);
         }
 
         public async UniTask<bool> TryUseBoosterAsync(string boosterId, CancellationToken ct)
         {
-            if (State != LevelFlowState.Playing || CurrentSession is not IBoosterHandler handler)
+            if (_isBoosterInFlight || State != LevelFlowState.Playing || CurrentSession is not IBoosterHandler handler)
             {
                 return false;
             }
@@ -154,71 +312,154 @@ namespace PuzzleKit.Core
                 return false;
             }
 
-            bool applied = await handler.TryUseBoosterAsync(boosterId, ct);
-            if (!applied)
+            int version = _operationVersion;
+            _isBoosterInFlight = true;
+            try
             {
-                return false;
+                bool applied = await handler.TryUseBoosterAsync(boosterId, ct);
+                if (!applied || _operationVersion != version)
+                {
+                    return false;
+                }
+
+                if (_inventoryService != null && !_inventoryService.TryConsume(boosterId, 1, "booster_use"))
+                {
+                    return false;
+                }
+
+                _attemptBoosters.TryGetValue(boosterId, out int currentCount);
+                int newCount = currentCount + 1;
+                _attemptBoosters[boosterId] = newCount;
+
+                _analytics.Track("booster_used", new Dictionary<string, object>
+                {
+                    { "level_id", CurrentDescriptor.id },
+                    { "booster_id", boosterId },
+                    { "count_in_attempt", newCount }
+                });
+
+                return true;
             }
-
-            if (_inventoryService != null)
+            finally
             {
-                _inventoryService.TryConsume(boosterId, 1, "booster_use");
+                if (_operationVersion == version)
+                {
+                    _isBoosterInFlight = false;
+                }
             }
-
-            _attemptBoosters.TryGetValue(boosterId, out int currentCount);
-            int newCount = currentCount + 1;
-            _attemptBoosters[boosterId] = newCount;
-
-            _analytics.Track("booster_used", new Dictionary<string, object>
-            {
-                { "level_id", CurrentDescriptor.id },
-                { "booster_id", boosterId },
-                { "count_in_attempt", newCount }
-            });
-
-            return true;
         }
 
         public async UniTask<bool> AcceptReviveAsync(string source, CancellationToken ct)
         {
-            if (State != LevelFlowState.AwaitingRevive
+            if (_isReviving
+                || State != LevelFlowState.AwaitingRevive
                 || !_hasPendingLose
                 || CurrentSession is not IRevivable revivable)
             {
                 return false;
             }
 
-            _reviveCountInAttempt++;
-            bool revived = await revivable.TryReviveAsync(new ReviveContext(source, _reviveCountInAttempt), ct);
+            int version = _operationVersion;
+            LevelOutcome pendingOutcome = _pendingLoseOutcome;
+            _isReviving = true;
+            bool revived;
+            try
+            {
+                revived = await revivable.TryReviveAsync(new ReviveContext(source, _reviveCountInAttempt + 1), ct);
+            }
+            finally
+            {
+                if (_operationVersion == version)
+                {
+                    _isReviving = false;
+                }
+            }
+
+            if (_operationVersion != version)
+            {
+                return false;
+            }
+
             if (revived)
             {
+                _reviveCountInAttempt++;
                 _hasPendingLose = false;
                 SetState(LevelFlowState.Playing);
                 return true;
             }
 
-            await CommitLoseAsync(_pendingLoseOutcome, ct);
+            await CommitLoseAsync(pendingOutcome);
             return false;
         }
 
         public async UniTask DeclineReviveAsync(CancellationToken ct)
         {
-            if (State != LevelFlowState.AwaitingRevive || !_hasPendingLose)
+            if (_isReviving || State != LevelFlowState.AwaitingRevive || !_hasPendingLose)
             {
                 return;
             }
 
-            await CommitLoseAsync(_pendingLoseOutcome, ct);
+            await CommitLoseAsync(_pendingLoseOutcome);
+        }
+
+        public void Dispose()
+        {
+            _operationVersion++;
+            _isTransitioning = false;
+            _isBoosterInFlight = false;
+            _isReviving = false;
+            _hasPendingLose = false;
+            _captureDeferredOutcome = false;
+            _hasDeferredOutcome = false;
+
+            ILevelSession session = DetachCurrentSession();
+            SetState(LevelFlowState.Idle);
+
+            if (session != null)
+            {
+                session.DisposeAsync().AsTask().AsUniTask().Forget();
+            }
         }
 
         public async ValueTask DisposeAsync()
         {
+            _operationVersion++;
+            _isTransitioning = false;
+            _isBoosterInFlight = false;
+            _isReviving = false;
+            _hasPendingLose = false;
+            _captureDeferredOutcome = false;
+            _hasDeferredOutcome = false;
+
             await DisposeCurrentSessionAsync();
             SetState(LevelFlowState.Idle);
         }
 
+        private void DispatchDeferredOutcomeIfPending(int version)
+        {
+            if (_operationVersion != version || !_hasDeferredOutcome)
+            {
+                return;
+            }
+
+            LevelOutcome deferred = _deferredOutcome;
+            _hasDeferredOutcome = false;
+            OnSessionCompleted(deferred);
+        }
+
         private void OnSessionCompleted(LevelOutcome outcome)
         {
+            if (_captureDeferredOutcome && State == LevelFlowState.Loading)
+            {
+                if (!_hasDeferredOutcome)
+                {
+                    _deferredOutcome = outcome;
+                    _hasDeferredOutcome = true;
+                }
+
+                return;
+            }
+
             if (State != LevelFlowState.Playing)
             {
                 return;
@@ -232,10 +473,16 @@ namespace PuzzleKit.Core
 
             if (CurrentSession is IRevivable revivable && revivable.CanRevive)
             {
+                LevelDescriptor descriptor = CurrentDescriptor;
+                int version = _operationVersion;
                 _hasPendingLose = true;
                 _pendingLoseOutcome = outcome;
                 SetState(LevelFlowState.AwaitingRevive);
-                ReviveOffered?.Invoke(CurrentDescriptor, outcome);
+                if (_operationVersion == version && State == LevelFlowState.AwaitingRevive && _hasPendingLose && !_isReviving)
+                {
+                    ReviveOffered?.Invoke(descriptor, outcome);
+                }
+
                 return;
             }
 
@@ -246,13 +493,14 @@ namespace PuzzleKit.Core
         {
             try
             {
-                await CommitWinAsync(outcome, CancellationToken.None);
+                await CommitWinAsync(outcome);
             }
             catch (OperationCanceledException)
             {
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Debug.LogException(ex);
             }
         }
 
@@ -260,89 +508,116 @@ namespace PuzzleKit.Core
         {
             try
             {
-                await CommitLoseAsync(outcome, CancellationToken.None);
+                await CommitLoseAsync(outcome);
             }
             catch (OperationCanceledException)
             {
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                Debug.LogException(ex);
             }
         }
 
-        private async UniTask CommitWinAsync(LevelOutcome outcome, CancellationToken ct)
+        private async UniTask CommitWinAsync(LevelOutcome outcome)
         {
-            LevelStatEntry stat = GetOrCreateLevelStat(CurrentDescriptor.id);
+            LevelDescriptor descriptor = CurrentDescriptor;
+            int levelIndex = CurrentLevelIndex;
+            int failCountPrior = _failCountPrior;
+
+            LevelStatEntry stat = GetOrCreateLevelStat(descriptor.id);
             stat.wins++;
             if (stat.bestDurationSeconds <= 0f || outcome.DurationSeconds < stat.bestDurationSeconds)
             {
                 stat.bestDurationSeconds = outcome.DurationSeconds;
             }
 
-            if (CurrentLevelIndex + 1 > _saveService.State.currentLevelIndex)
+            if (levelIndex + 1 > _saveService.State.currentLevelIndex)
             {
-                _saveService.State.currentLevelIndex = CurrentLevelIndex + 1;
+                _saveService.State.currentLevelIndex = levelIndex + 1;
             }
 
             _analytics.Track("level_complete", new Dictionary<string, object>
             {
-                { "level_id", CurrentDescriptor.id },
-                { "level_index", CurrentLevelIndex },
+                { "level_id", descriptor.id },
+                { "level_index", levelIndex },
                 { "duration_sec", outcome.DurationSeconds },
-                { "fail_count_prior", _failCountPrior },
+                { "fail_count_prior", failCountPrior },
                 { "boosters_json", SerializeBoosters(outcome) }
             });
 
-            _messageBus.Publish(new LevelCompletedMessage(
-                CurrentDescriptor.id,
-                CurrentLevelIndex,
-                outcome,
-                _failCountPrior));
-
-            SetState(LevelFlowState.Completed);
-            LevelFinished?.Invoke(CurrentDescriptor, outcome);
-
-            await _saveService.SaveAsync(SaveReason.LevelWin, ct);
+            try
+            {
+                SetState(LevelFlowState.Completed);
+                _messageBus.Publish(new LevelCompletedMessage(
+                    descriptor.id,
+                    levelIndex,
+                    outcome,
+                    failCountPrior));
+                LevelFinished?.Invoke(descriptor, outcome);
+            }
+            finally
+            {
+                await _saveService.SaveAsync(SaveReason.LevelWin, CancellationToken.None);
+            }
         }
 
-        private async UniTask CommitLoseAsync(LevelOutcome outcome, CancellationToken ct)
+        private async UniTask CommitLoseAsync(LevelOutcome outcome)
         {
             _hasPendingLose = false;
+            LevelDescriptor descriptor = CurrentDescriptor;
+            int levelIndex = CurrentLevelIndex;
+            int failCountPrior = _failCountPrior;
 
-            LevelStatEntry stat = GetOrCreateLevelStat(CurrentDescriptor.id);
+            LevelStatEntry stat = GetOrCreateLevelStat(descriptor.id);
             stat.fails++;
 
             _analytics.Track("level_fail", new Dictionary<string, object>
             {
-                { "level_id", CurrentDescriptor.id },
-                { "level_index", CurrentLevelIndex },
+                { "level_id", descriptor.id },
+                { "level_index", levelIndex },
                 { "duration_sec", outcome.DurationSeconds },
                 { "fail_count_total", stat.fails },
                 { "boosters_json", SerializeBoosters(outcome) }
             });
 
-            _messageBus.Publish(new LevelCompletedMessage(
-                CurrentDescriptor.id,
-                CurrentLevelIndex,
-                outcome,
-                _failCountPrior));
+            try
+            {
+                SetState(LevelFlowState.Completed);
+                _messageBus.Publish(new LevelCompletedMessage(
+                    descriptor.id,
+                    levelIndex,
+                    outcome,
+                    failCountPrior));
+                LevelFinished?.Invoke(descriptor, outcome);
+            }
+            finally
+            {
+                await _saveService.SaveAsync(SaveReason.LevelLose, CancellationToken.None);
+            }
+        }
 
-            SetState(LevelFlowState.Completed);
-            LevelFinished?.Invoke(CurrentDescriptor, outcome);
+        private ILevelSession DetachCurrentSession()
+        {
+            ILevelSession session = CurrentSession;
+            if (session == null)
+            {
+                return null;
+            }
 
-            await _saveService.SaveAsync(SaveReason.LevelLose, ct);
+            CurrentSession = null;
+            session.Completed -= OnSessionCompleted;
+            return session;
         }
 
         private async UniTask DisposeCurrentSessionAsync()
         {
-            if (CurrentSession == null)
+            ILevelSession session = DetachCurrentSession();
+            if (session == null)
             {
                 return;
             }
 
-            ILevelSession session = CurrentSession;
-            CurrentSession = null;
-            session.Completed -= OnSessionCompleted;
             await session.DisposeAsync();
         }
 

@@ -2,9 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Threading;
 using Cysharp.Threading.Tasks;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using UnityEngine.Networking;
 
 namespace PuzzleKit.Core
@@ -15,7 +17,7 @@ namespace PuzzleKit.Core
         private readonly string _cacheFilePath;
         private readonly Func<string, CancellationToken, UniTask<string>> _fetcher;
         private readonly float _timeoutSeconds;
-        private readonly Dictionary<string, string> _overrides = new Dictionary<string, string>(StringComparer.Ordinal);
+        private readonly Dictionary<string, JToken> _overrides = new Dictionary<string, JToken>(StringComparer.Ordinal);
 
         public bool IsFetched { get; private set; }
         public RemoteConfigData CurrentData { get; private set; } = new RemoteConfigData();
@@ -65,7 +67,10 @@ namespace PuzzleKit.Core
         public bool TryGetOverride<T>(string key, out T value)
         {
             value = default;
-            if (string.IsNullOrEmpty(key) || !_overrides.TryGetValue(key, out string raw))
+            if (string.IsNullOrEmpty(key) ||
+                !_overrides.TryGetValue(key, out JToken token) ||
+                token == null ||
+                token.Type == JTokenType.Null)
             {
                 return false;
             }
@@ -73,40 +78,260 @@ namespace PuzzleKit.Core
             Type targetType = typeof(T);
             if (targetType == typeof(string))
             {
-                value = (T)(object)raw;
+                string str = token.Type == JTokenType.String
+                    ? token.Value<string>()
+                    : token.ToString(Formatting.None);
+                value = (T)(object)str;
                 return true;
             }
 
-            if (targetType == typeof(int) && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int intVal))
+            if (token.Type == JTokenType.String)
             {
-                value = (T)(object)intVal;
+                string raw = token.Value<string>();
+                if (IsPrimitiveNumericOrBool(targetType))
+                {
+                    if (TryParsePrimitiveString(raw, targetType, out object parsed))
+                    {
+                        value = (T)parsed;
+                        return true;
+                    }
+
+                    return false;
+                }
+
+                try
+                {
+                    T deserialized = JsonConvert.DeserializeObject<T>(raw);
+                    if (deserialized != null || targetType.IsValueType)
+                    {
+                        value = deserialized;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+
+                return false;
+            }
+
+            if (targetType == typeof(int) && (token.Type == JTokenType.Integer || token.Type == JTokenType.Float))
+            {
+                try
+                {
+                    if (token.Type == JTokenType.Integer)
+                    {
+                        value = (T)(object)token.Value<int>();
+                        return true;
+                    }
+
+                    double d = Convert.ToDouble(((JValue)token).Value, CultureInfo.InvariantCulture);
+                    if (TryConvertDoubleToInt(d, out int intVal))
+                    {
+                        value = (T)(object)intVal;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return false;
+            }
+
+            if (targetType == typeof(long) && (token.Type == JTokenType.Integer || token.Type == JTokenType.Float))
+            {
+                try
+                {
+                    if (token.Type == JTokenType.Integer)
+                    {
+                        value = (T)(object)token.Value<long>();
+                        return true;
+                    }
+
+                    double d = Convert.ToDouble(((JValue)token).Value, CultureInfo.InvariantCulture);
+                    if (TryConvertDoubleToLong(d, out long longVal))
+                    {
+                        value = (T)(object)longVal;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return false;
+            }
+
+            if (targetType == typeof(float) && (token.Type == JTokenType.Float || token.Type == JTokenType.Integer))
+            {
+                try
+                {
+                    float f = Convert.ToSingle(((JValue)token).Value, CultureInfo.InvariantCulture);
+                    if (!float.IsNaN(f) && !float.IsInfinity(f))
+                    {
+                        value = (T)(object)f;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return false;
+            }
+
+            if (targetType == typeof(double) && (token.Type == JTokenType.Float || token.Type == JTokenType.Integer))
+            {
+                try
+                {
+                    double d = Convert.ToDouble(((JValue)token).Value, CultureInfo.InvariantCulture);
+                    if (!double.IsNaN(d) && !double.IsInfinity(d))
+                    {
+                        value = (T)(object)d;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+
+                return false;
+            }
+
+            if (targetType == typeof(bool) && token.Type == JTokenType.Boolean)
+            {
+                value = (T)(object)token.Value<bool>();
                 return true;
             }
 
-            if (targetType == typeof(float) && float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float floatVal))
+            if (token.Type == JTokenType.Object || token.Type == JTokenType.Array)
             {
-                value = (T)(object)floatVal;
+                try
+                {
+                    T converted = token.ToObject<T>();
+                    if (converted != null || targetType.IsValueType)
+                    {
+                        value = converted;
+                        return true;
+                    }
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsPrimitiveNumericOrBool(Type targetType)
+        {
+            return targetType == typeof(int) ||
+                   targetType == typeof(long) ||
+                   targetType == typeof(float) ||
+                   targetType == typeof(double) ||
+                   targetType == typeof(bool);
+        }
+
+        private static bool TryParsePrimitiveString(string raw, Type targetType, out object parsed)
+        {
+            if (targetType == typeof(int))
+            {
+                if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int intVal))
+                {
+                    parsed = intVal;
+                    return true;
+                }
+
+                if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) &&
+                    TryConvertDoubleToInt(d, out int wholeInt))
+                {
+                    parsed = wholeInt;
+                    return true;
+                }
+
+                parsed = null;
+                return false;
+            }
+
+            if (targetType == typeof(float) &&
+                float.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out float floatVal) &&
+                !float.IsNaN(floatVal) &&
+                !float.IsInfinity(floatVal))
+            {
+                parsed = floatVal;
                 return true;
             }
 
-            if (targetType == typeof(long) && long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long longVal))
+            if (targetType == typeof(long))
             {
-                value = (T)(object)longVal;
-                return true;
+                if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long longVal))
+                {
+                    parsed = longVal;
+                    return true;
+                }
+
+                if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double d) &&
+                    TryConvertDoubleToLong(d, out long wholeLong))
+                {
+                    parsed = wholeLong;
+                    return true;
+                }
+
+                parsed = null;
+                return false;
             }
 
             if (targetType == typeof(bool) && bool.TryParse(raw, out bool boolVal))
             {
-                value = (T)(object)boolVal;
+                parsed = boolVal;
                 return true;
             }
 
-            if (targetType == typeof(double) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double doubleVal))
+            if (targetType == typeof(double) &&
+                double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double doubleVal) &&
+                !double.IsNaN(doubleVal) &&
+                !double.IsInfinity(doubleVal))
             {
-                value = (T)(object)doubleVal;
+                parsed = doubleVal;
                 return true;
             }
 
+            parsed = null;
+            return false;
+        }
+
+        private static bool TryConvertDoubleToInt(double d, out int result)
+        {
+            if (!double.IsNaN(d) &&
+                !double.IsInfinity(d) &&
+                Math.Truncate(d) == d &&
+                d >= int.MinValue &&
+                d <= int.MaxValue)
+            {
+                result = (int)d;
+                return true;
+            }
+
+            result = 0;
+            return false;
+        }
+
+        private static bool TryConvertDoubleToLong(double d, out long result)
+        {
+            if (!double.IsNaN(d) &&
+                !double.IsInfinity(d) &&
+                Math.Truncate(d) == d &&
+                d >= long.MinValue &&
+                d < (double)long.MaxValue)
+            {
+                result = (long)d;
+                return true;
+            }
+
+            result = 0;
             return false;
         }
 
@@ -155,16 +380,16 @@ namespace PuzzleKit.Core
             return true;
         }
 
-        private void MergeDictionary(Dictionary<string, string> source)
+        private void MergeDictionary(Dictionary<string, JToken> source)
         {
             if (source == null)
             {
                 return;
             }
 
-            foreach (KeyValuePair<string, string> pair in source)
+            foreach (KeyValuePair<string, JToken> pair in source)
             {
-                if (!string.IsNullOrEmpty(pair.Key))
+                if (!string.IsNullOrEmpty(pair.Key) && pair.Value != null && pair.Value.Type != JTokenType.Null)
                 {
                     _overrides[pair.Key] = pair.Value;
                 }
@@ -194,6 +419,7 @@ namespace PuzzleKit.Core
                 return;
             }
 
+            string tempPath = _cacheFilePath + ".tmp";
             try
             {
                 string directory = Path.GetDirectoryName(_cacheFilePath);
@@ -202,10 +428,34 @@ namespace PuzzleKit.Core
                     Directory.CreateDirectory(directory);
                 }
 
-                File.WriteAllText(_cacheFilePath, json);
+                byte[] bytes = Encoding.UTF8.GetBytes(json);
+                using (var stream = new FileStream(tempPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(bytes, 0, bytes.Length);
+                    stream.Flush(true);
+                }
+
+                if (File.Exists(_cacheFilePath))
+                {
+                    File.Replace(tempPath, _cacheFilePath, null);
+                }
+                else
+                {
+                    File.Move(tempPath, _cacheFilePath);
+                }
             }
             catch (Exception)
             {
+                if (File.Exists(tempPath))
+                {
+                    try
+                    {
+                        File.Delete(tempPath);
+                    }
+                    catch (Exception)
+                    {
+                    }
+                }
             }
         }
     }

@@ -6,11 +6,11 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
 
 ## 1. UPM & Dependencies
 
-- [ ] Reference `com.duktofn.puzzlekit-core` (`PuzzleKit.Core.Runtime`, `PuzzleKit.Core.Editor`), `com.duktofn.puzzlekit-game-editor`, and required adapters (`com.duktofn.puzzlekit-adapter-levelplay`, `com.duktofn.puzzlekit-adapter-unityiap`, `com.duktofn.puzzlekit-adapter-firebase`) in `Project/Packages/manifest.json` via Git URL or `file:`.
+- [ ] Reference `com.duktofn.puzzlekit-core` (`PuzzleKit.Core.Runtime`, `PuzzleKit.Core.Editor`), optional `com.duktofn.puzzlekit-game-feel` (`PuzzleKit.GameFeel.Runtime`), `com.duktofn.puzzlekit-game-editor`, and required adapters (`com.duktofn.puzzlekit-adapter-levelplay`, `com.duktofn.puzzlekit-adapter-unityiap`, `com.duktofn.puzzlekit-adapter-firebase`) in `Project/Packages/manifest.json` via Git URL or `file:`.
 - [ ] Verify external runtime dependencies in `manifest.json`:
-  - `com.cysharp.unitask` (`UniTask`)
-  - `jp.hadashikick.vcontainer` (`VContainer`)
-  - `com.kyrylokuzyk.primetween` (`PrimeTween`, scoped npm registry `https://registry.npmjs.org`, scope `com.kyrylokuzyk`)
+  - `com.cysharp.unitask` (`UniTask`, required by Core)
+  - `jp.hadashikick.vcontainer` (`VContainer`, required by Core)
+  - `com.kyrylokuzyk.primetween` (`PrimeTween`, scoped npm registry `https://registry.npmjs.org`, scope `com.kyrylokuzyk` — required only if using `com.duktofn.puzzlekit-game-feel`)
   - `com.unity.nuget.newtonsoft-json` (declared by `com.duktofn.puzzlekit-core`)
 - [ ] Install SDK UPM packages as needed: `com.unity.services.levelplay` (v9.5+ auto-defines `PUZZLEKIT_LEVELPLAY`), `com.unity.purchasing` (v5.0+ auto-defines `PUZZLEKIT_UNITYIAP`), Firebase `.tgz` packages (`com.google.firebase.app`/`analytics`/`crashlytics` v12+ auto-define `PUZZLEKIT_FIREBASE_*`).
 - [ ] Keep external raw art/animation outside template packages and Git under root `Art/` and `Anim/`.
@@ -30,17 +30,16 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
 
 ## 3. Gameplay Assembly & Contracts
 
-- [ ] Create an isolated game assembly (e.g., `Assets/<Game>/Game.<Name>.asmdef`) referencing `PuzzleKit.Core.Runtime`, `UniTask`, and `VContainer`. Never reference `com.duktofn.puzzlekit-core` in reverse or edit Core files.
+- [ ] Create an isolated game assembly (e.g., `Assets/<Game>/Game.<Name>.asmdef`) referencing `PuzzleKit.Core.Runtime`, `UniTask`, and `VContainer` (plus `PuzzleKit.GameFeel.Runtime` if using game-feel presets or currency FX). Never reference `com.duktofn.puzzlekit-core` in reverse or edit Core files.
 - [ ] Implement `ILevelSession` (`IAsyncDisposable`, `Completed` event emitting `LevelOutcome`, `LoadAsync`, `StartLevel`, `Pause`, `Resume`, `RestartAsync`).
 - [ ] Implement optional gameplay contracts on the session only if used:
   - `IRevivable` (`CanRevive`, `TryReviveAsync`) — keep session alive on Lose until revive is declined/unavailable/failed.
   - `IBoosterHandler` (`CanUseBooster`, `TryUseBoosterAsync`).
 - [ ] Implement `IGameplayFactory` (`CreateSessionAsync(LevelDescriptor, CancellationToken)`).
 - [ ] Subclass `GameplayScope` in the gameplay scene and override `ConfigureGameplayServices(IContainerBuilder)` to register scene-local gameplay presenters/controllers.
-- [ ] Subclass `RootLifetimeScope` in the Boot scene (`DontDestroyOnLoad`) and override `ConfigureGameServices(IContainerBuilder)` to register:
-  - `IGameplayFactory`
-  - Any custom per-game `ISaveSection`
-  - Concrete `IAdService`, `IConsentService`, `IIapService`, `IReceiptValidator`, `IAnalyticsService` / `ICrashReporter` adapters (Editor may fall back to `FakeAdService`, `FakeIapService`, `FakeConsentService`, `EditorConsoleAnalyticsCollector`; Release builds must wire real adapters).
+- [ ] Subclass `RootLifetimeScope` in the Boot scene (`DontDestroyOnLoad`):
+  - Override `ConfigureMonetizationServices(IContainerBuilder)` to register concrete `IAdService`, `IConsentService`, `IIapService`, `IReceiptValidator`, and `IAnalyticsCollector` adapters (Editor/Dev may fall back to `FakeAdService`, `FakeIapService`, `FakeConsentService`, `EditorConsoleAnalyticsCollector`; Release builds must override this hook and wire real adapters).
+  - Override `ConfigureGameServices(IContainerBuilder)` to register `IGameplayFactory`, any custom per-game `ISaveSection`, and optional `ICrashReporter` / game-specific services.
 
 ---
 
@@ -49,7 +48,7 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
 - [ ] Copy/customize `Assets/Starter/` configs (never commit secrets or ad/IAP IDs inside `com.duktofn.puzzlekit-core`):
   - Core & Persistence: `BootConfig` (`_homeSceneName`, `_gameplaySceneName`, `_firstTimeDirectToLevel1`, `_networkStageTimeoutSeconds`), `SaveConfig` (`_fileName`, `_currentSchemaVersion`, `_enableObfuscation`, `_obfuscationKey`), `AudioConfig`, `TimeConfig`.
   - Economy & Meta: `CurrencyConfig`, `InventoryConfig`, `ShopConfig`, `RewardConfig` (toggle Daily/Weekly independently, Streak Recovery), `EventDealConfig`.
-  - UI & Feel: `UIThemeConfig`, `UIGameFeelPreset`, `PopupPriorityConfig`.
+  - UI & Feel: `UIThemeConfig`, `PopupPriorityConfig`, and `UIGameFeelPreset` (from `com.duktofn.puzzlekit-game-feel` if installed).
   - Levels: `LevelConfig` (`builtInLevelsSubfolder`, `remoteManifestUrl`, `defaultEndOfLevelsMode`, `defaultLoopFromIndex`).
 - [ ] Place built-in level JSONs and `levels_manifest.json` under `Assets/StreamingAssets/<builtInLevelsSubfolder>/` (default `Levels`).
 - [ ] Configure `LocalizationConfig` (`_defaultLocale`, `_csvAsset` with `EN` / `VI` columns, and per-locale `TMP_FontAsset` fallback entries) for `CsvLocalizationService`.
@@ -72,13 +71,13 @@ Spin up a new portrait mobile puzzle game (`1080x2340`, Unity `6000.7.0f1`, IL2C
   - Populate `IapConfig` (`IapProductDefinition`: `productId`, `storeIdGoogle`, `storeIdApple`, `isConsumable`, `isRemoveAds`, `grants`).
   - Match `AdsConfig.removeAdsProductId` to the non-consumable Remove Ads `productId` and choose `RemoveAdsMode` (`DisableForcedAdsOnly` or `AdFreeWithRewardCaps`).
   - Wire the mandatory iOS **Restore Purchases** button to `IIapService.RestorePurchasesAsync` and verify `PurchaseProcessor` grant → `await SaveAsync` → confirm flow + `IReceiptValidator`.
-- [ ] Add `PUZZLEKIT_FIREBASE` to Player Scripting Define Symbols when the Firebase SDK is installed so `PuzzleKit.Adapters.Firebase` compiles (`IAnalyticsService`, `ICrashReporter`).
+- [ ] Install Firebase `.tgz` packages (`com.google.firebase.app`, `com.google.firebase.analytics`, `com.google.firebase.crashlytics` `>=12.0.0`); `PuzzleKit.Adapters.Firebase.asmdef` automatically activates per-module `versionDefines` (`PUZZLEKIT_FIREBASE_APP`, `PUZZLEKIT_FIREBASE_ANALYTICS`, `PUZZLEKIT_FIREBASE_CRASHLYTICS`) without requiring a manual global `PUZZLEKIT_FIREBASE` scripting define.
 
 ---
 
 ## 6. Pre-Release Gate
 
-- [ ] Run all **EditMode** and **PlayMode** tests (`PuzzleKit.Core.Tests.EditMode`, `PuzzleKit.Core.Tests.PlayMode`, and game-specific smoke tests) and confirm 100% pass.
+- [ ] Run all **EditMode** and **PlayMode** tests (`PuzzleKit.Core.Tests.EditMode`, `PuzzleKit.Core.Tests.PlayMode`, `PuzzleKit.GameFeel.Tests.PlayMode` if installed, and game-specific smoke tests) and confirm 100% pass.
 - [ ] Run the **Setup & Dependency Validator** cleanly with zero errors.
 - [ ] Build via the Android (`.aab`/`.apk`) / iOS (Xcode) **Release Build Scripts** (auto-bumps `versionCode`/`buildNumber`) and verify:
   - `PUZZLEKIT_DEBUG` and `DEVELOPMENT_BUILD` are **not** defined (`DebugOverlay` and `EditorConsoleAnalyticsCollector` stripped).

@@ -9,7 +9,9 @@
     }
   ],
   "testables": [
-    "com.duktofn.puzzlekit-core"
+    "com.duktofn.puzzlekit-core",
+    "com.duktofn.puzzlekit-game-editor",
+    "com.duktofn.puzzlekit-game-feel"
   ],
   "dependencies": {
     "com.cysharp.unitask": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.12",
@@ -19,16 +21,11 @@
     "com.duktofn.puzzlekit-adapter-unityiap": "file:../../Packages/com.duktofn.puzzlekit-adapter-unityiap",
     "com.duktofn.puzzlekit-core": "file:../../Packages/com.duktofn.puzzlekit-core",
     "com.duktofn.puzzlekit-game-editor": "file:../../Packages/com.duktofn.puzzlekit-game-editor",
-    "com.unity.ai.assistant": "2.23.0-pre.2",
-    "com.unity.ai.inference": "2.6.1",
-    "com.unity.collab-proxy": "2.15.0",
+    "com.duktofn.puzzlekit-game-feel": "file:../../Packages/com.duktofn.puzzlekit-game-feel",
     "com.unity.external-dependency-manager": "2.1.1",
     "com.unity.ide.rider": "3.0.40",
     "com.unity.ide.visualstudio": "2.0.29",
     "com.unity.inputsystem": "6.7.0",
-    "com.unity.microsoft.gdk": "1.7.1",
-    "com.unity.microsoft.gdk.tools": "1.7.0",
-    "com.unity.pipeline": "1.2.0",
     "com.unity.purchasing": "5.6.2",
     "com.unity.render-pipelines.universal": "17.7.0",
     "com.unity.services.levelplay": "9.7.1",

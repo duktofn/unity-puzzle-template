@@ -60,15 +60,17 @@ namespace PuzzleKit.Core.Tests.EditMode
             var fakeAd = new FakeAdService();
             var save = new RecordingSaveService();
             var time = new FakeTimeService(new DateTime(2025, 9, 1, 10, 0, 0, DateTimeKind.Utc));
+            var clock = new FakeMonotonicClock(100d);
             using var bus = new MessageBus();
             var analytics = new AnalyticsService();
 
-            var ads = new AdsManager(config, fakeAd, save, time, bus, analytics);
+            using var ads = new AdsManager(config, fakeAd, save, time, bus, analytics, monotonicClock: clock);
 
             Assert.AreEqual(AdResult.SkippedByPolicy, await ads.ShowInterstitialAsync("Win", 2, CancellationToken.None));
             Assert.AreEqual(AdResult.SkippedByPolicy, await ads.ShowInterstitialAsync("Win", 3, CancellationToken.None));
 
             time.UtcNow = time.UtcNow.AddSeconds(61);
+            clock.RealtimeSinceStartupSeconds += 61d;
             Assert.AreEqual(AdResult.Completed, await ads.ShowInterstitialAsync("Win", 3, CancellationToken.None));
             Assert.AreEqual(1, ads.SessionInterstitialCount);
 
@@ -280,6 +282,331 @@ namespace PuzzleKit.Core.Tests.EditMode
             Assert.AreEqual(5, cachedMinLevel);
         });
 
+        [UnityTest]
+        public IEnumerator PurchaseProcessor_ConcurrentSameTransactionId_DeduplicatesAndGrantsOnce() => UniTask.ToCoroutine(async () =>
+        {
+            IapConfig iapConfig = CreateSO<IapConfig>();
+            iapConfig.products.Add(new IapProductDefinition
+            {
+                productId = "gem_pack",
+                isConsumable = true,
+                grants = new List<RewardGrant> { new RewardGrant("gem", 50, true) }
+            });
+
+            CurrencyConfig currencyConfig = CreateSO<CurrencyConfig>();
+            InventoryConfig invConfig = CreateSO<InventoryConfig>();
+            var save = new RecordingSaveService();
+            var analytics = new AnalyticsService();
+            using var bus = new MessageBus();
+            var economy = new EconomyService(save, currencyConfig);
+            var inventory = new InventoryService(save, invConfig);
+            var validatorGate = new UniTaskCompletionSource<bool>();
+            var validator = new DelegatingReceiptValidator((_, __, ___, ____) => validatorGate.Task);
+            var processor = new PurchaseProcessor(iapConfig, validator, save, economy, inventory, bus, analytics);
+
+            int confirmCalls = 0;
+            UniTask<PurchaseStatus> first = processor.ProcessPurchaseAsync(
+                "gem_pack",
+                "tx_concurrent",
+                "receipt",
+                () =>
+                {
+                    confirmCalls++;
+                    return UniTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            PurchaseStatus secondStatus = await processor.ProcessPurchaseAsync(
+                "gem_pack",
+                "tx_concurrent",
+                "receipt",
+                () =>
+                {
+                    confirmCalls++;
+                    return UniTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.Failed, secondStatus);
+
+            validatorGate.TrySetResult(true);
+            PurchaseStatus firstStatus = await first;
+
+            Assert.AreEqual(PurchaseStatus.Succeeded, firstStatus);
+            Assert.AreEqual(50, economy.GetBalance("gem"));
+            Assert.AreEqual(1, confirmCalls);
+        });
+
+        [UnityTest]
+        public IEnumerator PurchaseProcessor_SaveFailure_RollsBackGrantsAndEntitlementForCleanRetry() => UniTask.ToCoroutine(async () =>
+        {
+            IapConfig iapConfig = CreateSO<IapConfig>();
+            iapConfig.products.Add(new IapProductDefinition
+            {
+                productId = "starter_bundle",
+                isConsumable = false,
+                isRemoveAds = true,
+                grants = new List<RewardGrant>
+                {
+                    new RewardGrant("gem", 25, true),
+                    new RewardGrant("bomb", 3, false)
+                }
+            });
+
+            CurrencyConfig currencyConfig = CreateSO<CurrencyConfig>();
+            InventoryConfig invConfig = CreateSO<InventoryConfig>();
+            var save = new RecordingSaveService();
+            var analytics = new AnalyticsService();
+            using var bus = new MessageBus();
+            var economy = new EconomyService(save, currencyConfig);
+            var inventory = new InventoryService(save, invConfig);
+            economy.Grant("gem", 10, "seed");
+            inventory.Add("bomb", 2, "seed");
+            save.NextSaveSucceeds = false;
+
+            var processor = new PurchaseProcessor(iapConfig, new NoOpReceiptValidator(), save, economy, inventory, bus, analytics);
+
+            int confirmCalls = 0;
+            PurchaseStatus failedStatus = await processor.ProcessPurchaseAsync(
+                "starter_bundle",
+                "tx_save_fail",
+                "receipt",
+                () =>
+                {
+                    confirmCalls++;
+                    return UniTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.Failed, failedStatus);
+            Assert.AreEqual(0, confirmCalls);
+            Assert.AreEqual(10, economy.GetBalance("gem"));
+            Assert.AreEqual(2, inventory.GetCount("bomb"));
+            Assert.IsFalse(processor.HasEntitlement("starter_bundle"));
+            Assert.IsFalse(save.State.entitlements.ContainsKey("starter_bundle"));
+            Assert.IsFalse(save.State.processedTransactionIds.Contains("tx_save_fail"));
+
+            save.NextSaveSucceeds = true;
+            PurchaseStatus retryStatus = await processor.ProcessPurchaseAsync(
+                "starter_bundle",
+                "tx_save_fail",
+                "receipt",
+                () =>
+                {
+                    confirmCalls++;
+                    return UniTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.Succeeded, retryStatus);
+            Assert.AreEqual(1, confirmCalls);
+            Assert.AreEqual(35, economy.GetBalance("gem"));
+            Assert.AreEqual(5, inventory.GetCount("bomb"));
+            Assert.IsTrue(processor.HasEntitlement("starter_bundle"));
+            Assert.IsTrue(save.State.processedTransactionIds.Contains("tx_save_fail"));
+        });
+
+        [UnityTest]
+        public IEnumerator PurchaseProcessor_ValidationFailed_DoesNotGrantOrConfirm() => UniTask.ToCoroutine(async () =>
+        {
+            IapConfig iapConfig = CreateSO<IapConfig>();
+            iapConfig.products.Add(new IapProductDefinition
+            {
+                productId = "remove_ads",
+                isConsumable = false,
+                isRemoveAds = true,
+                grants = new List<RewardGrant> { new RewardGrant("gem", 100, true) }
+            });
+
+            CurrencyConfig currencyConfig = CreateSO<CurrencyConfig>();
+            InventoryConfig invConfig = CreateSO<InventoryConfig>();
+            var save = new RecordingSaveService();
+            var analytics = new AnalyticsService();
+            using var bus = new MessageBus();
+            var economy = new EconomyService(save, currencyConfig);
+            var inventory = new InventoryService(save, invConfig);
+            var validator = new DelegatingReceiptValidator((_, __, ___, ____) => UniTask.FromResult(false));
+            var processor = new PurchaseProcessor(iapConfig, validator, save, economy, inventory, bus, analytics);
+
+            int confirmCalls = 0;
+            PurchaseStatus status = await processor.ProcessPurchaseAsync(
+                "remove_ads",
+                "tx_invalid",
+                "bad_receipt",
+                () =>
+                {
+                    confirmCalls++;
+                    return UniTask.CompletedTask;
+                },
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.ValidationFailed, status);
+            Assert.AreEqual(0, economy.GetBalance("gem"));
+            Assert.IsFalse(processor.HasEntitlement("remove_ads"));
+            Assert.AreEqual(0, confirmCalls);
+        });
+
+        [UnityTest]
+        public IEnumerator PurchaseProcessor_ConfirmCallbackThrowsAfterSave_StillTracksAnalyticsAndReturnsSucceeded() => UniTask.ToCoroutine(async () =>
+        {
+            IapConfig iapConfig = CreateSO<IapConfig>();
+            iapConfig.products.Add(new IapProductDefinition
+            {
+                productId = "remove_ads_bundle",
+                isConsumable = false,
+                isRemoveAds = true,
+                grants = new List<RewardGrant> { new RewardGrant("gem", 100, true) }
+            });
+
+            CurrencyConfig currencyConfig = CreateSO<CurrencyConfig>();
+            InventoryConfig invConfig = CreateSO<InventoryConfig>();
+            var save = new RecordingSaveService();
+            var analytics = new AnalyticsService();
+            using var bus = new MessageBus();
+            var economy = new EconomyService(save, currencyConfig);
+            var inventory = new InventoryService(save, invConfig);
+            var processor = new PurchaseProcessor(iapConfig, new NoOpReceiptValidator(), save, economy, inventory, bus, analytics);
+
+            PurchaseStatus status = await processor.ProcessPurchaseAsync(
+                "remove_ads_bundle",
+                "tx_confirm_throws",
+                "receipt_data",
+                () => throw new InvalidOperationException("Store bridge disconnected"),
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.Succeeded, status);
+            Assert.AreEqual(100, economy.GetBalance("gem"));
+            Assert.IsTrue(processor.HasEntitlement("remove_ads_bundle"));
+            Assert.AreEqual(1, CountEvents(analytics, "iap_purchase"));
+
+            PurchaseStatus retryStatus = await processor.ProcessPurchaseAsync(
+                "remove_ads_bundle",
+                "tx_confirm_throws",
+                "receipt_data",
+                () => throw new InvalidOperationException("Store bridge disconnected"),
+                CancellationToken.None);
+
+            Assert.AreEqual(PurchaseStatus.AlreadyOwned, retryStatus);
+            Assert.AreEqual(100, economy.GetBalance("gem"));
+            Assert.AreEqual(1, CountEvents(analytics, "iap_purchase"));
+        });
+
+        [UnityTest]
+        public IEnumerator AdsManager_ConcurrentShowGuardNullPlacementEntitlementBannerAndAdStateSave() => UniTask.ToCoroutine(async () =>
+        {
+            AdsConfig config = CreateSO<AdsConfig>();
+            config.removeAdsProductId = "remove_ads";
+            config.bannerEnabled = true;
+            config.interstitialMinLevel = 0;
+            config.firstAdDelaySeconds = 0f;
+            config.cooldownBetweenInterstitialsSeconds = 0f;
+            config.cooldownAfterRewardedSeconds = 0f;
+
+            var adGate = new UniTaskCompletionSource<AdResult>();
+            var gatedAdService = new GatedAdService(adGate);
+            var save = new RecordingSaveService();
+            var time = new FakeTimeService(new DateTime(2025, 9, 1, 10, 0, 0, DateTimeKind.Utc));
+            var clock = new FakeMonotonicClock(10d);
+            using var bus = new MessageBus();
+            var analytics = new AnalyticsService();
+
+            var visibilityEvents = new List<bool>();
+            using IDisposable visSub = bus.Subscribe<AdVisibilityChangedMessage>(m => visibilityEvents.Add(m.IsFullscreenAdOpen));
+
+            using var ads = new AdsManager(config, gatedAdService, save, time, bus, analytics, monotonicClock: clock);
+
+            Assert.AreEqual(AdResult.SkippedByPolicy, await ads.ShowRewardedAsync(null, 5, CancellationToken.None));
+            Assert.AreEqual(AdResult.SkippedByPolicy, await ads.ShowRewardedAsync(string.Empty, 5, CancellationToken.None));
+
+            ads.RefreshBanner();
+            Assert.IsTrue(gatedAdService.BannerVisible);
+
+            UniTask<AdResult> firstShow = ads.ShowInterstitialAsync("Win", 5, CancellationToken.None);
+            AdResult overlappingShow = await ads.ShowRewardedAsync("revive", 5, CancellationToken.None);
+            Assert.AreEqual(AdResult.SkippedByPolicy, overlappingShow);
+
+            adGate.TrySetResult(AdResult.Completed);
+            Assert.AreEqual(AdResult.Completed, await firstShow);
+            CollectionAssert.AreEqual(new[] { true, false }, visibilityEvents);
+            Assert.Greater(save.DebouncedSaveCount, 0);
+
+            save.State.entitlements["remove_ads"] = true;
+            bus.Publish(new EntitlementChangedMessage("remove_ads", true));
+            Assert.IsFalse(gatedAdService.BannerVisible);
+        });
+
+        [UnityTest]
+        public IEnumerator RemoteConfigService_SupportsJsonObjectsNumbersAndCostOverrides() => UniTask.ToCoroutine(async () =>
+        {
+            string cachePath = Path.Combine(_tempDir, "rc_objects_cache.json");
+            const string payload =
+                "{" +
+                "\"schemaVersion\":1," +
+                "\"configVersion\":\"2026.01\"," +
+                "\"priceOverrides\":{\"shop.pack.cost\":{\"currencyId\":\"gem\",\"amount\":250}}," +
+                "\"adsOverrides\":{\"interstitial_min_level\":4,\"first_ad_delay_seconds\":30.5,\"banner_enabled\":true}," +
+                "\"eventOverrides\":{\"event.tags\":[\"vip\",\"weekend\"]}" +
+                "}";
+
+            var service = new RemoteConfigService(
+                "https://cdn.example.com/rc_objects.json",
+                cachePath,
+                (_, __) => UniTask.FromResult(payload));
+
+            Assert.IsTrue(await service.FetchAsync(CancellationToken.None));
+            Assert.IsTrue(service.TryGetOverride("shop.pack.cost", out Cost cost));
+            Assert.AreEqual("gem", cost.currencyId);
+            Assert.AreEqual(250L, cost.amount);
+            Assert.IsTrue(service.TryGetOverride("interstitial_min_level", out int minLevel));
+            Assert.AreEqual(4, minLevel);
+            Assert.IsTrue(service.TryGetOverride("first_ad_delay_seconds", out float delay));
+            Assert.AreEqual(30.5f, delay, 0.001f);
+            Assert.IsTrue(service.TryGetOverride("banner_enabled", out bool banner));
+            Assert.IsTrue(banner);
+            Assert.IsTrue(service.TryGetOverride("event.tags", out string[] tags));
+            CollectionAssert.AreEqual(new[] { "vip", "weekend" }, tags);
+        });
+
+        [UnityTest]
+        public IEnumerator RemoteConfigService_HandlesNumericOverflowAndWholeNumberFloats() => UniTask.ToCoroutine(async () =>
+        {
+            string cachePath = Path.Combine(_tempDir, "rc_numeric_cache.json");
+            const string payload =
+                "{" +
+                "\"schemaVersion\":1," +
+                "\"configVersion\":\"2026.02\"," +
+                "\"adsOverrides\":{" +
+                "\"int_overflow\":3000000000," +
+                "\"int_overflow_str\":\"3000000000\"," +
+                "\"whole_float\":5.0," +
+                "\"whole_float_str\":\"5.0\"," +
+                "\"fractional_float\":5.5," +
+                "\"fractional_float_str\":\"5.5\"" +
+                "}" +
+                "}";
+
+            var service = new RemoteConfigService(
+                "https://cdn.example.com/rc_numeric.json",
+                cachePath,
+                (_, __) => UniTask.FromResult(payload));
+
+            Assert.IsTrue(await service.FetchAsync(CancellationToken.None));
+            Assert.IsFalse(service.TryGetOverride("int_overflow", out int _));
+            Assert.IsTrue(service.TryGetOverride("int_overflow", out long bigVal));
+            Assert.AreEqual(3000000000L, bigVal);
+            Assert.IsFalse(service.TryGetOverride("int_overflow_str", out int _));
+            Assert.IsTrue(service.TryGetOverride("whole_float", out int wholeInt));
+            Assert.AreEqual(5, wholeInt);
+            Assert.IsTrue(service.TryGetOverride("whole_float", out long wholeLong));
+            Assert.AreEqual(5L, wholeLong);
+            Assert.IsTrue(service.TryGetOverride("whole_float_str", out int wholeStrInt));
+            Assert.AreEqual(5, wholeStrInt);
+            Assert.IsTrue(service.TryGetOverride("whole_float_str", out long wholeStrLong));
+            Assert.AreEqual(5L, wholeStrLong);
+            Assert.IsFalse(service.TryGetOverride("fractional_float", out int _));
+            Assert.IsFalse(service.TryGetOverride("fractional_float_str", out int _));
+        });
+
         private T CreateSO<T>() where T : ScriptableObject
         {
             T instance = ScriptableObject.CreateInstance<T>();
@@ -315,24 +642,115 @@ namespace PuzzleKit.Core.Tests.EditMode
             public UniTask<bool> SyncAsync(CancellationToken ct) => UniTask.FromResult(true);
         }
 
+        private sealed class FakeMonotonicClock : IMonotonicClock
+        {
+            public double RealtimeSinceStartupSeconds { get; set; }
+
+            public FakeMonotonicClock(double initialSeconds)
+            {
+                RealtimeSinceStartupSeconds = initialSeconds;
+            }
+        }
+
+        private sealed class DelegatingReceiptValidator : IReceiptValidator
+        {
+            private readonly Func<string, string, string, CancellationToken, UniTask<bool>> _handler;
+
+            public DelegatingReceiptValidator(Func<string, string, string, CancellationToken, UniTask<bool>> handler)
+            {
+                _handler = handler;
+            }
+
+            public UniTask<bool> ValidateAsync(string productId, string transactionId, string receipt, CancellationToken ct)
+            {
+                return _handler(productId, transactionId, receipt, ct);
+            }
+        }
+
+        private sealed class GatedAdService : IAdService
+        {
+            private readonly UniTaskCompletionSource<AdResult> _gate;
+
+            public bool BannerVisible { get; private set; }
+
+            public GatedAdService(UniTaskCompletionSource<AdResult> gate)
+            {
+                _gate = gate;
+            }
+
+            public bool IsRewardedReady(string placementId) => true;
+            public bool IsInterstitialReady() => true;
+            public UniTask<AdResult> ShowRewardedAsync(string placementId, CancellationToken ct) => _gate.Task;
+            public UniTask<AdResult> ShowInterstitialAsync(string trigger, CancellationToken ct) => _gate.Task;
+            public void SetBannerVisible(bool visible) => BannerVisible = visible;
+        }
+
         private sealed class RecordingSaveService : ISaveService
         {
             public bool IsLoaded => true;
             public PlayerSaveState State { get; } = new PlayerSaveState();
+            public bool NextSaveSucceeds { get; set; } = true;
+            public int DebouncedSaveCount { get; private set; }
             public event Action OnSave;
+            public event Action StateReloaded;
 
             public UniTask LoadAsync(CancellationToken ct) => UniTask.CompletedTask;
 
-            public UniTask SaveAsync(SaveReason reason, CancellationToken ct)
+            public UniTask<bool> SaveAsync(SaveReason reason, CancellationToken ct)
             {
                 OnSave?.Invoke();
-                return UniTask.CompletedTask;
+                return UniTask.FromResult(NextSaveSucceeds);
+            }
+
+            public bool SaveImmediate(SaveReason reason)
+            {
+                OnSave?.Invoke();
+                return NextSaveSucceeds;
+            }
+
+            public IDisposable BeginSaveBatch(bool autoSaveOnDispose = true)
+            {
+                return new BatchHandle(this, autoSaveOnDispose);
             }
 
             public void RegisterSection(ISaveSection section) { }
             public void UnregisterSection(string sectionKey) { }
-            public void RequestDebouncedSave(SaveReason reason) { }
-            public void WipeAll() { }
+            public void RequestDebouncedSave(SaveReason reason)
+            {
+                DebouncedSaveCount++;
+            }
+
+            public void WipeAll()
+            {
+                StateReloaded?.Invoke();
+            }
+
+            private sealed class BatchHandle : IDisposable
+            {
+                private readonly RecordingSaveService _owner;
+                private readonly bool _autoSave;
+                private bool _disposed;
+
+                public BatchHandle(RecordingSaveService owner, bool autoSave)
+                {
+                    _owner = owner;
+                    _autoSave = autoSave;
+                }
+
+                public void Dispose()
+                {
+                    if (_disposed)
+                    {
+                        return;
+                    }
+
+                    _disposed = true;
+                    if (_autoSave)
+                    {
+                        _owner.RequestDebouncedSave(SaveReason.Manual);
+                    }
+                }
+            }
         }
 
         private sealed class RecordingCollector : IAnalyticsCollector

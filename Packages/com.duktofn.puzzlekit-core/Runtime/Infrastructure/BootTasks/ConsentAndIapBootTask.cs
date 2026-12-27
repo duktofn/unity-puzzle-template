@@ -33,7 +33,7 @@ namespace PuzzleKit.Core
             }
             finally
             {
-                if (!_iapService.IsInitialized)
+                if (_consentService.Status == ConsentStatus.Unknown || !_iapService.IsInitialized)
                 {
                     _retryRunner?.RegisterFailed(RetryKey, RetryInitializeIapAsync);
                 }
@@ -42,8 +42,13 @@ namespace PuzzleKit.Core
 
         private async UniTask<bool> RetryInitializeIapAsync(CancellationToken ct)
         {
+            if (_consentService.Status == ConsentStatus.Unknown)
+            {
+                await _consentService.RequestConsentAsync(ct);
+            }
+
             await _iapService.InitializeAsync(ct);
-            return _iapService.IsInitialized;
+            return _consentService.Status != ConsentStatus.Unknown && _iapService.IsInitialized;
         }
     }
 }

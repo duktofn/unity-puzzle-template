@@ -1,7 +1,10 @@
-#if PUZZLEKIT_DEBUG || DEBUG
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+#if ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
 
 namespace PuzzleKit.Core
 {
@@ -32,57 +35,64 @@ namespace PuzzleKit.Core
         public Action<string> OnForceRewarded { get; set; }
         public Action OnResetAdCooldowns { get; set; }
 
+        private void Awake()
+        {
+            useGUILayout = false;
+        }
+
         private void Update()
         {
             _smoothedDeltaTime += (Time.unscaledDeltaTime - _smoothedDeltaTime) * 0.1f;
 
-#if ENABLE_LEGACY_INPUT_MANAGER
-            if (Input.GetKeyDown(KeyCode.F1))
+#if ENABLE_INPUT_SYSTEM
+            Keyboard keyboard = Keyboard.current;
+            if (keyboard != null && keyboard.f1Key.wasPressedThisFrame)
             {
-                _visible = !_visible;
+                SetVisible(!_visible);
             }
 
-            if (Input.touchCount == 3)
+            int activeTouches = 0;
+            Touchscreen touchscreen = Touchscreen.current;
+            if (touchscreen != null)
             {
-                if (!_threeFingerHeld)
+                var touches = touchscreen.touches;
+                for (int i = 0; i < touches.Count; i++)
                 {
-                    _threeFingerHeld = true;
-                    _visible = !_visible;
+                    if (touches[i].press.isPressed)
+                    {
+                        activeTouches++;
+                    }
                 }
             }
-            else
+
+            UpdateThreeFingerToggle(activeTouches);
+
+            bool holdingCorner = false;
+            Pointer pointer = Pointer.current;
+            if (pointer != null && pointer.press.isPressed)
             {
-                _threeFingerHeld = false;
+                Vector2 pos = pointer.position.ReadValue();
+                holdingCorner = pos.x <= CornerSize && pos.y >= Screen.height - CornerSize;
             }
+
+            UpdateCornerHoldToggle(holdingCorner);
+#elif ENABLE_LEGACY_INPUT_MANAGER
+            if (Input.GetKeyDown(KeyCode.F1))
+            {
+                SetVisible(!_visible);
+            }
+
+            UpdateThreeFingerToggle(Input.touchCount);
 
             bool holdingCorner = Input.GetMouseButton(0) &&
                 Input.mousePosition.x <= CornerSize &&
                 Input.mousePosition.y >= Screen.height - CornerSize;
-            if (holdingCorner)
-            {
-                _cornerHoldElapsed += Time.unscaledDeltaTime;
-                if (_cornerHoldElapsed >= CornerHoldDurationSeconds)
-                {
-                    _cornerHoldElapsed = 0f;
-                    _visible = !_visible;
-                }
-            }
-            else
-            {
-                _cornerHoldElapsed = 0f;
-            }
+            UpdateCornerHoldToggle(holdingCorner);
 #endif
         }
 
         private void OnGUI()
         {
-            Event current = Event.current;
-            if (current != null && current.type == EventType.KeyDown && current.keyCode == KeyCode.F1)
-            {
-                _visible = !_visible;
-                current.Use();
-            }
-
             if (!_visible)
             {
                 return;
@@ -103,6 +113,45 @@ namespace PuzzleKit.Core
             GUILayout.EndArea();
         }
 
+        private void SetVisible(bool visible)
+        {
+            _visible = visible;
+            useGUILayout = visible;
+        }
+
+        private void UpdateThreeFingerToggle(int activeTouches)
+        {
+            if (activeTouches == 3)
+            {
+                if (!_threeFingerHeld)
+                {
+                    _threeFingerHeld = true;
+                    SetVisible(!_visible);
+                }
+            }
+            else
+            {
+                _threeFingerHeld = false;
+            }
+        }
+
+        private void UpdateCornerHoldToggle(bool holdingCorner)
+        {
+            if (holdingCorner)
+            {
+                _cornerHoldElapsed += Time.unscaledDeltaTime;
+                if (_cornerHoldElapsed >= CornerHoldDurationSeconds)
+                {
+                    _cornerHoldElapsed = 0f;
+                    SetVisible(!_visible);
+                }
+            }
+            else
+            {
+                _cornerHoldElapsed = 0f;
+            }
+        }
+
         private void DrawHeader()
         {
             float fps = _smoothedDeltaTime > 0.0001f ? 1f / _smoothedDeltaTime : 0f;
@@ -111,7 +160,7 @@ namespace PuzzleKit.Core
             GUILayout.Label($"PuzzleKit Debug | FPS: {fps:F1} | GC: {gcMb:F1} MB");
             if (GUILayout.Button("X", GUILayout.Width(28f)))
             {
-                _visible = false;
+                SetVisible(false);
             }
 
             GUILayout.EndHorizontal();
@@ -249,6 +298,19 @@ namespace PuzzleKit.Core
                 AnalyticsEventRecord record = events[i];
                 GUILayout.Label($"{record.TimestampUtc:HH:mm:ss} {record.EventName}");
             }
+        }
+    }
+}
+#else
+using UnityEngine;
+
+namespace PuzzleKit.Core
+{
+    public sealed class DebugOverlay : MonoBehaviour
+    {
+        private void Awake()
+        {
+            Destroy(this);
         }
     }
 }

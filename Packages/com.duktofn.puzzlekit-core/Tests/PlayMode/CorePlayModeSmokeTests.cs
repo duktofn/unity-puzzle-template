@@ -53,7 +53,7 @@ namespace PuzzleKit.Core.Tests.PlayMode
                 writer.State.currentLevelIndex = 12;
                 writer.State.currencies["coin"] = 750;
                 writer.State.entitlements["remove_ads"] = true;
-                await writer.SaveAsync(SaveReason.Manual, CancellationToken.None);
+                Assert.IsTrue(await writer.SaveAsync(SaveReason.Manual, CancellationToken.None));
             }
 
             await UniTask.Yield();
@@ -218,51 +218,6 @@ namespace PuzzleKit.Core.Tests.PlayMode
             Assert.IsTrue(reloaded.State.entitlements["remove_ads"]);
             Assert.AreEqual(200, reloaded.State.currencies["gem"]);
             Assert.AreEqual(5, reloaded.State.inventory["hint"]);
-        });
-
-        [UnityTest]
-        public IEnumerator CurrencyFlyAndScatterAnimations_CompleteAndReleasePoolCleanly() => UniTask.ToCoroutine(async () =>
-        {
-            GameObject canvasGo = new GameObject("FxTestCanvas", typeof(RectTransform), typeof(Canvas));
-            _createdObjects.Add(canvasGo);
-            Canvas canvas = canvasGo.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-
-            GameObject targetGo = new GameObject("Target", typeof(RectTransform));
-            targetGo.transform.SetParent(canvasGo.transform, false);
-            RectTransform targetRect = targetGo.GetComponent<RectTransform>();
-            targetRect.anchoredPosition = new Vector2(200f, 300f);
-
-            GameObject fxGo = new GameObject("FxHost", typeof(RectTransform));
-            fxGo.transform.SetParent(canvasGo.transform, false);
-            CurrencyFlyAnimation fly = fxGo.AddComponent<CurrencyFlyAnimation>();
-            fly.CoinCount = 4;
-            fly.DefaultTarget = targetRect;
-
-            int arrived = 0;
-            bool allArrived = false;
-            fly.OnCoinArrived += () => arrived++;
-            fly.OnAllCoinsArrived += () => allArrived = true;
-
-            await fly.PlayAsync(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f), targetRect, isScreenPos: true);
-
-            Assert.AreEqual(4, arrived);
-            Assert.IsTrue(allArrived);
-            Assert.AreEqual(0, fly.ActiveCoinCount);
-
-            CurrencyScatterAnimation scatter = fxGo.AddComponent<CurrencyScatterAnimation>();
-            scatter.CoinCount = 4;
-
-            int disappeared = 0;
-            bool allDisappeared = false;
-            scatter.OnCoinDisappeared += () => disappeared++;
-            scatter.OnAllCoinsDisappeared += () => allDisappeared = true;
-
-            await scatter.PlayAsync(new Vector3(Screen.width * 0.5f, Screen.height * 0.5f, 0f), isScreenPos: true);
-
-            Assert.AreEqual(4, disappeared);
-            Assert.IsTrue(allDisappeared);
-            Assert.AreEqual(0, scatter.ActiveCoinCount);
         });
 
         private SaveConfig CreateSaveConfig()

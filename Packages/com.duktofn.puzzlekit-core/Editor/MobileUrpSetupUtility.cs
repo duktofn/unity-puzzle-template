@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
@@ -13,10 +14,14 @@ namespace PuzzleKit.Core.Editor
             HashSet<RenderPipelineAsset> assets = new HashSet<RenderPipelineAsset>();
             if (GraphicsSettings.defaultRenderPipeline != null)
             {
-                assets.Add(GraphicsSettings.defaultRenderPipeline);
+                string defaultPath = AssetDatabase.GetAssetPath(GraphicsSettings.defaultRenderPipeline);
+                if (!string.IsNullOrEmpty(defaultPath) && defaultPath.StartsWith("Assets/", StringComparison.Ordinal))
+                {
+                    assets.Add(GraphicsSettings.defaultRenderPipeline);
+                }
             }
 
-            string[] guids = AssetDatabase.FindAssets("t:RenderPipelineAsset");
+            string[] guids = AssetDatabase.FindAssets("t:RenderPipelineAsset", new[] { "Assets" });
             for (int i = 0; i < guids.Length; i++)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guids[i]);
@@ -36,13 +41,14 @@ namespace PuzzleKit.Core.Editor
                 }
             }
 
-            QualitySettings.vSyncCount = 0;
-            if (updatedCount > 0)
+            bool vSyncChanged = DisableVSyncAcrossAllQualityLevels();
+
+            if (updatedCount > 0 || vSyncChanged)
             {
                 AssetDatabase.SaveAssets();
             }
 
-            Debug.Log($"Applied Mobile URP defaults to {updatedCount} RenderPipelineAsset(s) (HDR off, SRP Batcher on, vSyncCount = 0). Set Application.targetFrameRate = 60 (or 30) at boot for mobile frame pacing.");
+            Debug.Log($"Applied Mobile URP defaults to {updatedCount} RenderPipelineAsset(s) (HDR off, SRP Batcher on, vSyncCount = 0 across all quality levels). Set Application.targetFrameRate = 60 (or 30) at boot for mobile frame pacing.");
         }
 
         public static bool ApplyToRenderPipelineAsset(RenderPipelineAsset asset)
@@ -52,27 +58,54 @@ namespace PuzzleKit.Core.Editor
                 return false;
             }
 
-            SerializedObject serialized = new SerializedObject(asset);
-            SerializedProperty hdrProp = serialized.FindProperty("m_SupportsHDR");
-            SerializedProperty srpBatcherProp = serialized.FindProperty("m_UseSRPBatcher");
+            using (SerializedObject serialized = new SerializedObject(asset))
+            {
+                SerializedProperty hdrProp = serialized.FindProperty("m_SupportsHDR");
+                SerializedProperty srpBatcherProp = serialized.FindProperty("m_UseSRPBatcher");
 
+                bool changed = false;
+                if (hdrProp != null && hdrProp.propertyType == SerializedPropertyType.Boolean && hdrProp.boolValue)
+                {
+                    hdrProp.boolValue = false;
+                    changed = true;
+                }
+
+                if (srpBatcherProp != null && srpBatcherProp.propertyType == SerializedPropertyType.Boolean && !srpBatcherProp.boolValue)
+                {
+                    srpBatcherProp.boolValue = true;
+                    changed = true;
+                }
+
+                if (changed)
+                {
+                    serialized.ApplyModifiedPropertiesWithoutUndo();
+                    EditorUtility.SetDirty(asset);
+                }
+
+                return changed;
+            }
+        }
+
+        private static bool DisableVSyncAcrossAllQualityLevels()
+        {
+            int originalQualityLevel = QualitySettings.GetQualityLevel();
+            int qualityLevelCount = QualitySettings.names.Length;
             bool changed = false;
-            if (hdrProp != null && hdrProp.propertyType == SerializedPropertyType.Boolean && hdrProp.boolValue)
+            try
             {
-                hdrProp.boolValue = false;
-                changed = true;
+                for (int i = 0; i < qualityLevelCount; i++)
+                {
+                    QualitySettings.SetQualityLevel(i, false);
+                    if (QualitySettings.vSyncCount != 0)
+                    {
+                        QualitySettings.vSyncCount = 0;
+                        changed = true;
+                    }
+                }
             }
-
-            if (srpBatcherProp != null && srpBatcherProp.propertyType == SerializedPropertyType.Boolean && !srpBatcherProp.boolValue)
+            finally
             {
-                srpBatcherProp.boolValue = true;
-                changed = true;
-            }
-
-            if (changed)
-            {
-                serialized.ApplyModifiedPropertiesWithoutUndo();
-                EditorUtility.SetDirty(asset);
+                QualitySettings.SetQualityLevel(originalQualityLevel, false);
             }
 
             return changed;

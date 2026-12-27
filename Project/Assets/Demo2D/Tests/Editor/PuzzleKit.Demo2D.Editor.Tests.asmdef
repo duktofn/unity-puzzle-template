@@ -1,0 +1,28 @@
+{
+  "name": "PuzzleKit.Demo2D.Editor.Tests",
+  "rootNamespace": "PuzzleKit.Demo2D.Editor.Tests",
+  "references": [
+    "PuzzleKit.Demo2D.Runtime",
+    "PuzzleKit.Demo2D.Editor",
+    "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameEditor.Editor",
+    "UniTask",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

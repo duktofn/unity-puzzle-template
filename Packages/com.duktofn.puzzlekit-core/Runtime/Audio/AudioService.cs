@@ -26,6 +26,11 @@ namespace PuzzleKit.Core
             get => _saveService.State.settings.masterVolume;
             set
             {
+                if (float.IsNaN(value))
+                {
+                    return;
+                }
+
                 float clamped = Mathf.Clamp01(value);
                 if (Mathf.Approximately(_saveService.State.settings.masterVolume, clamped))
                 {
@@ -43,6 +48,11 @@ namespace PuzzleKit.Core
             get => _saveService.State.settings.musicVolume;
             set
             {
+                if (float.IsNaN(value))
+                {
+                    return;
+                }
+
                 float clamped = Mathf.Clamp01(value);
                 if (Mathf.Approximately(_saveService.State.settings.musicVolume, clamped))
                 {
@@ -60,6 +70,11 @@ namespace PuzzleKit.Core
             get => _saveService.State.settings.sfxVolume;
             set
             {
+                if (float.IsNaN(value))
+                {
+                    return;
+                }
+
                 float clamped = Mathf.Clamp01(value);
                 if (Mathf.Approximately(_saveService.State.settings.sfxVolume, clamped))
                 {
@@ -116,6 +131,7 @@ namespace PuzzleKit.Core
             _musicSource = musicSource;
             _sfxSource = sfxSource;
             _adSubscription = messageBus?.Subscribe<AdVisibilityChangedMessage>(OnAdVisibilityChanged);
+            _saveService.StateReloaded += SyncFromSave;
             Application.focusChanged += OnApplicationFocusChanged;
             ApplyMixerState();
         }
@@ -211,13 +227,14 @@ namespace PuzzleKit.Core
 
         public void Dispose()
         {
+            _saveService.StateReloaded -= SyncFromSave;
             Application.focusChanged -= OnApplicationFocusChanged;
             _adSubscription?.Dispose();
         }
 
         public static float LinearToDecibels(float linear)
         {
-            if (linear <= MinLinearVolume)
+            if (float.IsNaN(linear) || linear <= MinLinearVolume)
             {
                 return MinDecibels;
             }

@@ -1,10 +1,12 @@
 using System.IO;
 using PuzzleKit.Core;
+using PuzzleKit.GameFeel;
 using PuzzleKit.Starter;
 using TMPro;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
+using UnityEngine.Audio;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
@@ -18,6 +20,7 @@ namespace PuzzleKit.Starter.Editor
         private const string RoundedCardSpritePath = SpriteFolder + "/RoundedCard.png";
         private const string RoundedPillSpritePath = SpriteFolder + "/RoundedPill.png";
         private const string ConfigFolder = "Assets/Starter/Configs/";
+        private const string AudioMixerPath = "Assets/Starter/Audio/PuzzleKitAudioMixer.mixer";
 
         [MenuItem("Tools/PuzzleKit/Build UI Game Feel Demo Scene")]
         public static void BuildSceneMenu()
@@ -44,7 +47,8 @@ namespace PuzzleKit.Starter.Editor
             musicSource.loop = true;
             AudioSource sfxSource = controllerGo.AddComponent<AudioSource>();
             sfxSource.playOnAwake = false;
-#if PUZZLEKIT_DEBUG || DEBUG
+            AssignAudioMixerGroups(musicSource, sfxSource);
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
             DebugOverlay debugOverlay = controllerGo.AddComponent<DebugOverlay>();
 #endif
 
@@ -74,15 +78,9 @@ namespace PuzzleKit.Starter.Editor
             BuildToastBanner(contentRoot, pillSprite, font, refs);
             BuildPopupOverlay(rootCanvasGo.transform, cardSprite, pillSprite, font, refs);
 
-            RectTransform flyFxRect = CreateFullStretch("FlyFxCanvas", contentRoot);
-            Canvas flyCanvas = flyFxRect.gameObject.AddComponent<Canvas>();
-            flyCanvas.overrideSorting = true;
-            flyCanvas.sortingOrder = 100;
-            refs.FlyFxContainer = flyFxRect;
-
             SerializedObject so = new SerializedObject(controller);
             AssignConfigs(so, musicSource, sfxSource);
-#if PUZZLEKIT_DEBUG || DEBUG
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
             so.FindProperty("_debugOverlay").objectReferenceValue = debugOverlay;
 #endif
             AssignUiRefs(so, refs, pillSprite);
@@ -747,7 +745,7 @@ namespace PuzzleKit.Starter.Editor
             checkImg.color = CasualPalette.EmeraldCta;
             checkImg.raycastTarget = false;
 
-            RectTransform knob = CreateRect("Knob", checkRect);
+            RectTransform knob = CreateRect("Knob", root);
             knob.anchorMin = new Vector2(1f, 0.5f);
             knob.anchorMax = new Vector2(1f, 0.5f);
             knob.pivot = new Vector2(1f, 0.5f);
@@ -1125,6 +1123,27 @@ namespace PuzzleKit.Starter.Editor
             return rt;
         }
 
+        private static void AssignAudioMixerGroups(AudioSource musicSource, AudioSource sfxSource)
+        {
+            AudioMixer mixer = AssetDatabase.LoadAssetAtPath<AudioMixer>(AudioMixerPath);
+            if (mixer == null)
+            {
+                return;
+            }
+
+            AudioMixerGroup[] musicGroups = mixer.FindMatchingGroups("Music");
+            if (musicGroups.Length > 0)
+            {
+                musicSource.outputAudioMixerGroup = musicGroups[0];
+            }
+
+            AudioMixerGroup[] sfxGroups = mixer.FindMatchingGroups("SFX");
+            if (sfxGroups.Length > 0)
+            {
+                sfxSource.outputAudioMixerGroup = sfxGroups[0];
+            }
+        }
+
         private static void AssignConfigs(SerializedObject so, AudioSource musicSource, AudioSource sfxSource)
         {
             so.FindProperty("_saveConfig").objectReferenceValue = AssetDatabase.LoadAssetAtPath<SaveConfig>(ConfigFolder + "SaveConfig.asset");
@@ -1210,7 +1229,6 @@ namespace PuzzleKit.Starter.Editor
             so.FindProperty("_popupPrimaryLabel").objectReferenceValue = refs.PopupPrimaryLabel;
             so.FindProperty("_popupCloseButton").objectReferenceValue = refs.PopupCloseButton;
 
-            so.FindProperty("_flyFxContainer").objectReferenceValue = refs.FlyFxContainer;
             so.FindProperty("_roundedPillSprite").objectReferenceValue = pillSprite;
         }
 
@@ -1377,8 +1395,6 @@ namespace PuzzleKit.Starter.Editor
             public UnityEngine.UI.Button PopupPrimaryButton;
             public TMP_Text PopupPrimaryLabel;
             public UnityEngine.UI.Button PopupCloseButton;
-
-            public RectTransform FlyFxContainer;
         }
     }
 }

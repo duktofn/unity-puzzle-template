@@ -12,6 +12,7 @@ namespace PuzzleKit.Core
         private readonly Func<float, CancellationToken, UniTask> _delayProvider;
         private readonly Dictionary<string, Func<CancellationToken, UniTask<bool>>> _pending =
             new Dictionary<string, Func<CancellationToken, UniTask<bool>>>(StringComparer.Ordinal);
+        private readonly HashSet<string> _inFlightKeys = new HashSet<string>(StringComparer.Ordinal);
         private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
         private bool _isDisposed;
 
@@ -52,8 +53,21 @@ namespace PuzzleKit.Core
 
             ct.ThrowIfCancellationRequested();
 
+            var snapshot = new List<KeyValuePair<string, Func<CancellationToken, UniTask<bool>>>>();
+            foreach (KeyValuePair<string, Func<CancellationToken, UniTask<bool>>> pair in _pending)
+            {
+                if (_inFlightKeys.Add(pair.Key))
+                {
+                    snapshot.Add(pair);
+                }
+            }
+
+            if (snapshot.Count == 0)
+            {
+                return;
+            }
+
             using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposeCts.Token);
-            var snapshot = new List<KeyValuePair<string, Func<CancellationToken, UniTask<bool>>>>(_pending);
             var tasks = new UniTask[snapshot.Count];
 
             for (int i = 0; i < snapshot.Count; i++)
@@ -76,6 +90,7 @@ namespace PuzzleKit.Core
             _disposeCts.Cancel();
             _disposeCts.Dispose();
             _pending.Clear();
+            _inFlightKeys.Clear();
         }
 
         private async UniTask RetryOperationAsync(
@@ -84,41 +99,53 @@ namespace PuzzleKit.Core
             CancellationToken linkedCt,
             CancellationToken externalCt)
         {
-            for (int attempt = 1; attempt <= _maxAttempts; attempt++)
+            try
             {
-                try
+                for (int attempt = 1; attempt <= _maxAttempts; attempt++)
                 {
-                    await _delayProvider(_baseDelaySeconds * attempt, linkedCt);
-                }
-                catch (OperationCanceledException) when (!externalCt.IsCancellationRequested)
-                {
-                    return;
-                }
+                    try
+                    {
+                        await _delayProvider(_baseDelaySeconds * attempt, linkedCt);
+                    }
+                    catch (OperationCanceledException) when (!externalCt.IsCancellationRequested)
+                    {
+                        return;
+                    }
 
-                bool succeeded;
-                try
-                {
-                    succeeded = await operation(linkedCt);
-                }
-                catch (OperationCanceledException) when (!externalCt.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (OperationCanceledException)
-                {
-                    throw;
-                }
-                catch (Exception)
-                {
-                    succeeded = false;
-                }
+                    bool succeeded;
+                    try
+                    {
+                        succeeded = await operation(linkedCt);
+                    }
+                    catch (OperationCanceledException) when (!externalCt.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception)
+                    {
+                        succeeded = false;
+                    }
 
-                if (succeeded)
-                {
-                    _pending.Remove(key);
-                    OperationSucceeded?.Invoke(key);
-                    return;
+                    if (succeeded)
+                    {
+                        if (_pending.TryGetValue(key, out Func<CancellationToken, UniTask<bool>> current) &&
+                            ReferenceEquals(current, operation))
+                        {
+                            _pending.Remove(key);
+                        }
+
+                        OperationSucceeded?.Invoke(key);
+                        return;
+                    }
                 }
+            }
+            finally
+            {
+                _inFlightKeys.Remove(key);
             }
         }
 

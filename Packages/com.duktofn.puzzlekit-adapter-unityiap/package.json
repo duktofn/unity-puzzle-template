@@ -1,6 +1,6 @@
 {
   "name": "com.duktofn.puzzlekit-adapter-unityiap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "PuzzleKit Unity IAP Adapter",
   "description": "Isolated Unity IAP v5 adapter implementing PuzzleKit Core IAP and receipt validation contracts.",
   "unity": "6000.7",
@@ -8,6 +8,6 @@
     "name": "PuzzleKit"
   },
   "dependencies": {
-    "com.duktofn.puzzlekit-core": "0.2.0"
+    "com.duktofn.puzzlekit-core": "0.3.0"
   }
 }

@@ -5,8 +5,6 @@ namespace PuzzleKit.Demo2D
 {
     public sealed class LightsOutBoardLogic
     {
-        private const int MaxHintBfsStates = 4096;
-
         private readonly bool[] _cells;
         private readonly Stack<int> _history = new Stack<int>();
         private int _litCount;
@@ -89,12 +87,18 @@ namespace PuzzleKit.Demo2D
                 return false;
             }
 
-            int cellCount = Width * Height;
-            if (cellCount <= 25 && TryFindFirstBfsMove(out int moveIndex))
+            if (TrySolveMinMoves(out uint solutionMask, out int _) && solutionMask != 0u)
             {
-                x = moveIndex % Width;
-                y = moveIndex / Width;
-                return true;
+                int cellCount = Width * Height;
+                for (int i = 0; i < cellCount; i++)
+                {
+                    if (((solutionMask >> i) & 1u) != 0u)
+                    {
+                        x = i % Width;
+                        y = i / Width;
+                        return true;
+                    }
+                }
             }
 
             for (int i = 0; i < _cells.Length; i++)
@@ -108,6 +112,139 @@ namespace PuzzleKit.Demo2D
             }
 
             return false;
+        }
+
+        public bool TrySolveMinMoves(out uint solutionMask, out int moveCount)
+        {
+            int n = Width * Height;
+            if (n <= 0 || n > 25)
+            {
+                solutionMask = 0u;
+                moveCount = -1;
+                return false;
+            }
+
+            if (_litCount == 0)
+            {
+                solutionMask = 0u;
+                moveCount = 0;
+                return true;
+            }
+
+            Span<uint> rows = stackalloc uint[n];
+            Span<int> pivotRowForCol = stackalloc int[n];
+            for (int y = 0; y < Height; y++)
+            {
+                for (int x = 0; x < Width; x++)
+                {
+                    int idx = y * Width + x;
+                    uint mask = 1u << idx;
+                    if (x > 0) mask |= 1u << (idx - 1);
+                    if (x + 1 < Width) mask |= 1u << (idx + 1);
+                    if (y > 0) mask |= 1u << (idx - Width);
+                    if (y + 1 < Height) mask |= 1u << (idx + Width);
+                    rows[idx] = mask | (_cells[idx] ? (1u << n) : 0u);
+                    pivotRowForCol[idx] = -1;
+                }
+            }
+
+            int pivotRow = 0;
+            for (int col = 0; col < n; col++)
+            {
+                int found = -1;
+                for (int r = pivotRow; r < n; r++)
+                {
+                    if (((rows[r] >> col) & 1u) != 0u)
+                    {
+                        found = r;
+                        break;
+                    }
+                }
+
+                if (found < 0)
+                {
+                    continue;
+                }
+
+                uint swapTmp = rows[pivotRow];
+                rows[pivotRow] = rows[found];
+                rows[found] = swapTmp;
+                uint pivotVal = rows[pivotRow];
+                for (int r = 0; r < n; r++)
+                {
+                    if (r != pivotRow && ((rows[r] >> col) & 1u) != 0u)
+                    {
+                        rows[r] ^= pivotVal;
+                    }
+                }
+
+                pivotRowForCol[col] = pivotRow++;
+            }
+
+            for (int r = pivotRow; r < n; r++)
+            {
+                if (((rows[r] >> n) & 1u) != 0u)
+                {
+                    solutionMask = 0u;
+                    moveCount = -1;
+                    return false;
+                }
+            }
+
+            uint baseSolution = 0u;
+            Span<uint> nullBasis = stackalloc uint[n - pivotRow];
+            int freeCount = 0;
+            for (int col = 0; col < n; col++)
+            {
+                int r = pivotRowForCol[col];
+                if (r >= 0)
+                {
+                    if (((rows[r] >> n) & 1u) != 0u)
+                    {
+                        baseSolution |= 1u << col;
+                    }
+                }
+                else
+                {
+                    uint basis = 1u << col;
+                    for (int p = 0; p < n; p++)
+                    {
+                        int pr = pivotRowForCol[p];
+                        if (pr >= 0 && ((rows[pr] >> col) & 1u) != 0u)
+                        {
+                            basis |= 1u << p;
+                        }
+                    }
+
+                    nullBasis[freeCount++] = basis;
+                }
+            }
+
+            uint bestMask = baseSolution;
+            int bestMoves = CountBits(baseSolution);
+            int comboCount = 1 << freeCount;
+            for (int combo = 1; combo < comboCount; combo++)
+            {
+                uint candidate = baseSolution;
+                for (int b = 0; b < freeCount; b++)
+                {
+                    if ((combo & (1 << b)) != 0)
+                    {
+                        candidate ^= nullBasis[b];
+                    }
+                }
+
+                int moves = CountBits(candidate);
+                if (moves < bestMoves)
+                {
+                    bestMoves = moves;
+                    bestMask = candidate;
+                }
+            }
+
+            solutionMask = bestMask;
+            moveCount = bestMoves;
+            return true;
         }
 
         private void ApplyCrossToggle(int x, int y)
@@ -127,74 +264,16 @@ namespace PuzzleKit.Demo2D
             _litCount += next ? 1 : -1;
         }
 
-        private bool TryFindFirstBfsMove(out int firstMoveIndex)
+        private static int CountBits(uint value)
         {
-            firstMoveIndex = -1;
-            int cellCount = Width * Height;
-            int startMask = 0;
-            for (int i = 0; i < cellCount; i++)
+            int count = 0;
+            while (value != 0u)
             {
-                if (_cells[i])
-                {
-                    startMask |= 1 << i;
-                }
+                value &= value - 1u;
+                count++;
             }
 
-            if (startMask == 0)
-            {
-                return false;
-            }
-
-            int[] toggleMasks = BuildToggleMasks(Width, Height);
-            Queue<int> queue = new Queue<int>();
-            Dictionary<int, int> firstMoveByState = new Dictionary<int, int> { [startMask] = -1 };
-            queue.Enqueue(startMask);
-
-            while (queue.Count > 0 && firstMoveByState.Count < MaxHintBfsStates)
-            {
-                int current = queue.Dequeue();
-                int rootMove = firstMoveByState[current];
-
-                for (int i = 0; i < cellCount; i++)
-                {
-                    int next = current ^ toggleMasks[i];
-                    int move = rootMove < 0 ? i : rootMove;
-                    if (next == 0)
-                    {
-                        firstMoveIndex = move;
-                        return true;
-                    }
-
-                    if (!firstMoveByState.ContainsKey(next))
-                    {
-                        firstMoveByState[next] = move;
-                        queue.Enqueue(next);
-                    }
-                }
-            }
-
-            return false;
-        }
-
-        public static int[] BuildToggleMasks(int width, int height)
-        {
-            int count = width * height;
-            int[] masks = new int[count];
-            for (int y = 0; y < height; y++)
-            {
-                for (int x = 0; x < width; x++)
-                {
-                    int index = y * width + x;
-                    int mask = 1 << index;
-                    if (x > 0) mask |= 1 << (index - 1);
-                    if (x + 1 < width) mask |= 1 << (index + 1);
-                    if (y > 0) mask |= 1 << (index - width);
-                    if (y + 1 < height) mask |= 1 << (index + width);
-                    masks[index] = mask;
-                }
-            }
-
-            return masks;
+            return count;
         }
     }
 }

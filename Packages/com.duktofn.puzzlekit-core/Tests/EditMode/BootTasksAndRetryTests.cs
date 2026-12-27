@@ -208,6 +208,39 @@ namespace PuzzleKit.Core.Tests.EditMode
             Assert.IsTrue(iapService.IsInitialized);
         });
 
+        [UnityTest]
+        public IEnumerator ConsentAndIapBootTask_RetriesConsentWhenUnknown_BeforeInitializingIap() => UniTask.ToCoroutine(async () =>
+        {
+            var consentService = new StubConsentService { ShouldSucceed = false };
+            var iapService = new StubIapService { ShouldSucceed = true };
+            using var retryRunner = new BackgroundRetryRunner(
+                maxAttempts: 2,
+                baseDelaySeconds: 0f,
+                delayProvider: (_, _) => UniTask.CompletedTask);
+
+            var task = new ConsentAndIapBootTask(consentService, iapService, retryRunner);
+
+            try
+            {
+                await task.ExecuteAsync(CancellationToken.None);
+            }
+            catch (IOException)
+            {
+            }
+
+            Assert.AreEqual(ConsentStatus.Unknown, consentService.Status);
+            Assert.IsFalse(iapService.IsInitialized);
+            Assert.IsTrue(retryRunner.IsPending(ConsentAndIapBootTask.RetryKey));
+
+            consentService.ShouldSucceed = true;
+            await retryRunner.RunPendingAsync(CancellationToken.None);
+
+            Assert.AreEqual(2, consentService.RequestCount);
+            Assert.AreEqual(ConsentStatus.Obtained, consentService.Status);
+            Assert.IsTrue(iapService.IsInitialized);
+            Assert.IsFalse(retryRunner.IsPending(ConsentAndIapBootTask.RetryKey));
+        });
+
         private BootConfig CreateBootConfig(float timeoutSeconds, bool firstTimeDirect, string homeScene, string gameplayScene)
         {
             BootConfig config = ScriptableObject.CreateInstance<BootConfig>();
@@ -241,18 +274,49 @@ namespace PuzzleKit.Core.Tests.EditMode
         {
             public bool IsLoaded { get; private set; }
             public PlayerSaveState State { get; } = new PlayerSaveState();
+            public event Action StateReloaded;
 
             public UniTask LoadAsync(CancellationToken ct)
             {
                 IsLoaded = true;
+                StateReloaded?.Invoke();
                 return UniTask.CompletedTask;
             }
 
-            public UniTask SaveAsync(SaveReason reason, CancellationToken ct) => UniTask.CompletedTask;
+            public UniTask<bool> SaveAsync(SaveReason reason, CancellationToken ct) => UniTask.FromResult(true);
+            public bool SaveImmediate(SaveReason reason) => true;
+            public IDisposable BeginSaveBatch(bool autoSaveOnDispose = true) => new DummyDisposable();
             public void RegisterSection(ISaveSection section) { }
             public void UnregisterSection(string sectionKey) { }
             public void RequestDebouncedSave(SaveReason reason) { }
-            public void WipeAll() { }
+            public void WipeAll() => StateReloaded?.Invoke();
+
+            private sealed class DummyDisposable : IDisposable
+            {
+                public void Dispose() { }
+            }
+        }
+
+        private sealed class StubConsentService : IConsentService
+        {
+            public bool ShouldSucceed { get; set; }
+            public int RequestCount { get; private set; }
+            public bool RequiresPrivacyOptions => false;
+            public ConsentStatus Status { get; private set; } = ConsentStatus.Unknown;
+
+            public UniTask<ConsentStatus> RequestConsentAsync(CancellationToken ct)
+            {
+                RequestCount++;
+                if (!ShouldSucceed)
+                {
+                    throw new IOException("Consent offline");
+                }
+
+                Status = ConsentStatus.Obtained;
+                return UniTask.FromResult(Status);
+            }
+
+            public UniTask ShowPrivacyOptionsAsync(CancellationToken ct) => UniTask.CompletedTask;
         }
 
         private sealed class StubTimeService : ITimeService
@@ -289,6 +353,7 @@ namespace PuzzleKit.Core.Tests.EditMode
 
         private sealed class StubLevelHttpClient : ILevelHttpClient
         {
+            private const string LevelJson = "{\"id\":\"lvl_1\"}";
             public bool ShouldSucceed { get; set; }
 
             public UniTask<string> GetTextAsync(string url, float timeoutSeconds, CancellationToken ct)
@@ -298,7 +363,14 @@ namespace PuzzleKit.Core.Tests.EditMode
                     throw new IOException("Offline");
                 }
 
-                return UniTask.FromResult("{\"version\":1,\"minClientVersion\":\"1.0.0\",\"levels\":[]}");
+                if (url.EndsWith("levels_manifest.json", StringComparison.Ordinal))
+                {
+                    string hash = LevelManifestDiffer.ComputeHash(LevelJson);
+                    return UniTask.FromResult(
+                        $"{{\"schemaVersion\":1,\"minClientVersion\":\"1.0.0\",\"contentVersion\":1,\"levels\":[{{\"id\":\"lvl_1\",\"index\":0,\"file\":\"level_001.json\",\"hash\":\"{hash}\"}}]}}");
+                }
+
+                return UniTask.FromResult(LevelJson);
             }
         }
 

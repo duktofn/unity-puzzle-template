@@ -2,10 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+using UnityEditor.Compilation;
 using UnityEngine;
+using UnityEngine.SceneManagement;
 
 namespace PuzzleKit.Core.Editor
 {
@@ -48,7 +51,36 @@ namespace PuzzleKit.Core.Editor
                 return false;
             }
 
-            return symbols.Contains(LevelPlaySymbol) || symbols.Contains(UnityIapSymbol);
+            return symbols.Contains(LevelPlaySymbol) && symbols.Contains(UnityIapSymbol);
+        }
+
+        public static string IncrementIosBuildNumber(string current)
+        {
+            string trimmed = current?.Trim();
+            if (string.IsNullOrEmpty(trimmed))
+            {
+                throw new BuildFailedException($"Unable to increment iOS buildNumber '{current}'.");
+            }
+
+            string[] segments = trimmed.Split('.');
+            int lastValue = 0;
+            for (int i = 0; i < segments.Length; i++)
+            {
+                if (!int.TryParse(segments[i], NumberStyles.None, CultureInfo.InvariantCulture, out int parsed))
+                {
+                    throw new BuildFailedException($"Unable to increment iOS buildNumber '{current}'.");
+                }
+
+                lastValue = parsed;
+            }
+
+            if (lastValue == int.MaxValue)
+            {
+                throw new BuildFailedException($"iOS buildNumber '{current}' overflowed.");
+            }
+
+            segments[segments.Length - 1] = (lastValue + 1).ToString(CultureInfo.InvariantCulture);
+            return string.Join(".", segments);
         }
 
         public static string AddDefine(string defines, string symbol)
@@ -65,26 +97,48 @@ namespace PuzzleKit.Core.Editor
             return string.Join(";", symbols);
         }
 
-        private static void ExecuteBuild(BuildTarget target, NamedBuildTarget namedTarget, bool isRelease)
+        internal static HashSet<string> ParseDefines(string defines)
         {
-            string currentDefines = PlayerSettings.GetScriptingDefineSymbols(namedTarget);
-            string updatedDefines = isRelease
-                ? RemoveDefine(currentDefines, DebugSymbol)
-                : AddDefine(currentDefines, DebugSymbol);
-
-            if (isRelease && !ValidateReleaseMonetizationGuard(updatedDefines))
+            HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
+            if (string.IsNullOrWhiteSpace(defines))
             {
-                throw new BuildFailedException(
-                    $"Release build blocked: remove '{AllowFakeMonetizationSymbol}' and define '{LevelPlaySymbol}' or '{UnityIapSymbol}'.");
+                return result;
             }
 
-            PlayerSettings.SetScriptingDefineSymbols(namedTarget, updatedDefines);
-            IncrementBuildVersion(target);
+            string[] parts = defines.Split(';');
+            for (int i = 0; i < parts.Length; i++)
+            {
+                string trimmed = parts[i].Trim();
+                if (trimmed.Length > 0)
+                {
+                    result.Add(trimmed);
+                }
+            }
 
+            return result;
+        }
+
+        private static void ExecuteBuild(BuildTarget target, NamedBuildTarget namedTarget, bool isRelease)
+        {
             string[] scenes = CollectEnabledScenes();
             if (scenes.Length == 0)
             {
                 throw new BuildFailedException("No enabled scenes found in EditorBuildSettings.");
+            }
+
+            if (isRelease)
+            {
+                string currentDefines = PlayerSettings.GetScriptingDefineSymbols(namedTarget);
+                HashSet<string> symbols = ParseDefines(currentDefines);
+                if (symbols.Contains(AllowFakeMonetizationSymbol))
+                {
+                    throw new BuildFailedException($"Release build blocked: remove '{AllowFakeMonetizationSymbol}'.");
+                }
+
+                if (symbols.Contains(DebugSymbol))
+                {
+                    throw new BuildFailedException($"Release build blocked: remove '{DebugSymbol}'.");
+                }
             }
 
             string locationPath = ResolveOutputPath(target, isRelease);
@@ -94,23 +148,52 @@ namespace PuzzleKit.Core.Editor
                 Directory.CreateDirectory(outputDirectory);
             }
 
-            if (target == BuildTarget.Android)
+            bool previousBuildAppBundle = EditorUserBuildSettings.buildAppBundle;
+            int previousAndroidVersionCode = PlayerSettings.Android.bundleVersionCode;
+            string previousIosBuildNumber = PlayerSettings.iOS.buildNumber;
+            bool succeeded = false;
+
+            try
             {
-                EditorUserBuildSettings.buildAppBundle = isRelease;
+                IncrementBuildVersion(target);
+
+                if (target == BuildTarget.Android)
+                {
+                    EditorUserBuildSettings.buildAppBundle = isRelease;
+                }
+
+                BuildPlayerOptions options = new BuildPlayerOptions
+                {
+                    scenes = scenes,
+                    locationPathName = locationPath,
+                    target = target,
+                    options = isRelease ? BuildOptions.None : BuildOptions.Development,
+                    extraScriptingDefines = isRelease ? Array.Empty<string>() : new[] { DebugSymbol }
+                };
+
+                BuildReport report = BuildPipeline.BuildPlayer(options);
+                if (report.summary.result != BuildResult.Succeeded)
+                {
+                    throw new BuildFailedException($"Build failed with result: {report.summary.result}");
+                }
+
+                succeeded = true;
             }
-
-            BuildPlayerOptions options = new BuildPlayerOptions
+            finally
             {
-                scenes = scenes,
-                locationPathName = locationPath,
-                target = target,
-                options = isRelease ? BuildOptions.None : BuildOptions.Development
-            };
+                EditorUserBuildSettings.buildAppBundle = previousBuildAppBundle;
 
-            BuildReport report = BuildPipeline.BuildPlayer(options);
-            if (report.summary.result != BuildResult.Succeeded)
-            {
-                throw new BuildFailedException($"Build failed with result: {report.summary.result}");
+                if (!succeeded)
+                {
+                    if (target == BuildTarget.Android)
+                    {
+                        PlayerSettings.Android.bundleVersionCode = previousAndroidVersionCode;
+                    }
+                    else if (target == BuildTarget.iOS)
+                    {
+                        PlayerSettings.iOS.buildNumber = previousIosBuildNumber;
+                    }
+                }
             }
 
             Debug.Log($"PuzzleKit build succeeded: {locationPath}");
@@ -126,8 +209,7 @@ namespace PuzzleKit.Core.Editor
 
             if (target == BuildTarget.iOS)
             {
-                int current = int.TryParse(PlayerSettings.iOS.buildNumber, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : 0;
-                PlayerSettings.iOS.buildNumber = (current + 1).ToString(CultureInfo.InvariantCulture);
+                PlayerSettings.iOS.buildNumber = IncrementIosBuildNumber(PlayerSettings.iOS.buildNumber);
             }
         }
 
@@ -179,26 +261,119 @@ namespace PuzzleKit.Core.Editor
 
             return scenes.ToArray();
         }
+    }
 
-        private static HashSet<string> ParseDefines(string defines)
+    public sealed class ReleaseMonetizationBuildGuard : IPreprocessBuildWithReport, IProcessSceneWithReport
+    {
+        public int callbackOrder => 0;
+
+        public void OnPreprocessBuild(BuildReport report)
         {
-            HashSet<string> result = new HashSet<string>(StringComparer.Ordinal);
-            if (string.IsNullOrWhiteSpace(defines))
+            if ((report.summary.options & BuildOptions.Development) != 0)
             {
-                return result;
+                return;
             }
 
-            string[] parts = defines.Split(';');
-            for (int i = 0; i < parts.Length; i++)
+            NamedBuildTarget namedTarget = NamedBuildTarget.FromBuildTargetGroup(report.summary.platformGroup);
+            HashSet<string> symbols = BuildPipelineScripts.ParseDefines(PlayerSettings.GetScriptingDefineSymbols(namedTarget));
+            if (symbols.Contains(BuildPipelineScripts.AllowFakeMonetizationSymbol))
             {
-                string trimmed = parts[i].Trim();
-                if (trimmed.Length > 0)
+                throw new BuildFailedException(
+                    $"Release build blocked: '{BuildPipelineScripts.AllowFakeMonetizationSymbol}' must not be defined.");
+            }
+
+            if (symbols.Contains(BuildPipelineScripts.DebugSymbol))
+            {
+                throw new BuildFailedException(
+                    $"Release build blocked: '{BuildPipelineScripts.DebugSymbol}' must not be defined.");
+            }
+
+            if (!HasCompiledRealMonetizationAdapters())
+            {
+                throw new BuildFailedException(
+                    "Release build blocked: compiled non-Fake IAdService and IIapService implementations are required.");
+            }
+        }
+
+        public void OnProcessScene(Scene scene, BuildReport report)
+        {
+            if (report == null || (report.summary.options & BuildOptions.Development) != 0)
+            {
+                return;
+            }
+
+            ValidateSceneRootScopes(scene);
+        }
+
+        public static bool IsValidReleaseRootScopeType(Type scopeType)
+        {
+            if (scopeType == null || scopeType == typeof(RootLifetimeScope) || !typeof(RootLifetimeScope).IsAssignableFrom(scopeType))
+            {
+                return false;
+            }
+
+            MethodInfo method = scopeType.GetMethod(
+                "ConfigureMonetizationServices",
+                BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+            return method != null && method.DeclaringType != typeof(RootLifetimeScope);
+        }
+
+        public static bool HasCompiledRealMonetizationAdapters()
+        {
+            HashSet<string> playerAssemblies = GetPlayerAssemblyNames();
+            return HasCompiledRealImplementation<IAdService>(typeof(FakeAdService), playerAssemblies)
+                && HasCompiledRealImplementation<IIapService>(typeof(FakeIapService), playerAssemblies);
+        }
+
+        private static bool HasCompiledRealImplementation<TInterface>(Type fakeType, HashSet<string> playerAssemblies)
+        {
+            TypeCache.TypeCollection types = TypeCache.GetTypesDerivedFrom<TInterface>();
+            for (int i = 0; i < types.Count; i++)
+            {
+                Type type = types[i];
+                if (type.IsAbstract || type.IsInterface || type == fakeType)
                 {
-                    result.Add(trimmed);
+                    continue;
+                }
+
+                string assemblyName = type.Assembly.GetName().Name;
+                if (playerAssemblies.Contains(assemblyName))
+                {
+                    return true;
                 }
             }
 
-            return result;
+            return false;
+        }
+
+        private static HashSet<string> GetPlayerAssemblyNames()
+        {
+            UnityEditor.Compilation.Assembly[] assemblies = CompilationPipeline.GetAssemblies(AssembliesType.PlayerWithoutTestAssemblies);
+            HashSet<string> names = new HashSet<string>(StringComparer.Ordinal);
+            for (int i = 0; i < assemblies.Length; i++)
+            {
+                names.Add(assemblies[i].name);
+            }
+
+            return names;
+        }
+
+        public static void ValidateSceneRootScopes(Scene scene)
+        {
+            GameObject[] roots = scene.GetRootGameObjects();
+            for (int i = 0; i < roots.Length; i++)
+            {
+                RootLifetimeScope[] scopes = roots[i].GetComponentsInChildren<RootLifetimeScope>(true);
+                for (int j = 0; j < scopes.Length; j++)
+                {
+                    Type scopeType = scopes[j].GetType();
+                    if (!IsValidReleaseRootScopeType(scopeType))
+                    {
+                        throw new BuildFailedException(
+                            $"Release build blocked: '{scopeType.FullName}' in scene '{scene.path}' must subclass RootLifetimeScope and override ConfigureMonetizationServices.");
+                    }
+                }
+            }
         }
     }
 }

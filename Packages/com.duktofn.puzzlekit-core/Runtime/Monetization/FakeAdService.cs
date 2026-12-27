@@ -13,6 +13,16 @@ namespace PuzzleKit.Core
         public float SimulatedDelaySeconds { get; set; }
         public bool BannerVisible { get; private set; }
 
+        public FakeAdService()
+        {
+#if !UNITY_EDITOR && !DEBUG && !PUZZLEKIT_DEBUG && !PUZZLEKIT_ALLOW_FAKE_MONETIZATION
+            if (!UnityEngine.Debug.isDebugBuild)
+            {
+                throw new InvalidOperationException("Fake monetization service cannot be used in Release builds.");
+            }
+#endif
+        }
+
         public bool IsRewardedReady(string placementId)
         {
             return RewardedReady;

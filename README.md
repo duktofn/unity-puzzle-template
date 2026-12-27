@@ -10,7 +10,8 @@ The idea is simple: you never edit the Core package. You install it, tune your n
 
 | Package | What it does | Needed? |
 |---|---|---|
-| `com.duktofn.puzzlekit-core` | The foundation: safe saves, Coin/Gem currencies, inventory and boosters, Daily/Weekly rewards that resist clock cheating, timed events and deals, audio, haptics, EN/VI localization, a popup queue, UI animations, level updates from a CDN, analytics and a QA debug menu. | Yes |
+| `com.duktofn.puzzlekit-core` | The foundation: safe saves, Coin/Gem currencies, inventory and boosters, Daily/Weekly rewards that resist clock cheating, timed events and deals, audio, haptics, EN/VI localization, a popup queue, level updates from a CDN, analytics and a QA debug menu. | Yes |
+| `com.duktofn.puzzlekit-game-feel` | Optional PrimeTween-powered UI animations, `UIGameFeelPreset` / `UIGameFeelPlayer`, and pooled currency fly and scatter FX (`CurrencyFlyAnimation`, `CurrencyScatterAnimation`). | Optional (requires PrimeTween) |
 | `com.duktofn.puzzlekit-game-editor` | An editor window (`Window > PuzzleKit > Game Editor`) for managing levels, shop prices, rewards, ad frequency and translations, playtesting, checking solvability and exporting to your CDN, all without opening code. | Recommended |
 | `com.duktofn.puzzlekit-adapter-levelplay` | LevelPlay ads (Rewarded, Interstitial, Banner) and the ATT/GDPR consent prompts. | For ads |
 | `com.duktofn.puzzlekit-adapter-unityiap` | In-app purchases through Unity IAP v5 on Google Play and the App Store, including Restore Purchases on iOS. | For IAP |
@@ -22,7 +23,7 @@ You’ll need Unity `6000.7.0f1` with a URP template (2D or 3D), and Git install
 
 ### 1. Edit `manifest.json`
 
-Open `Packages/manifest.json` in your new project. Add the `scopedRegistries` block (PrimeTween needs it) and the packages you want under `dependencies`:
+Open `Packages/manifest.json` in your new project and add the packages you want under `dependencies`. Note that `scopedRegistries` and `com.kyrylokuzyk.primetween` are only required if you install `com.duktofn.puzzlekit-game-feel` (not required for `com.duktofn.puzzlekit-core`):
 
 ```json
 {
@@ -38,16 +39,17 @@ Open `Packages/manifest.json` in your new project. Add the `scopedRegistries` bl
     "jp.hadashikick.vcontainer": "https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#1.20.0",
     "com.kyrylokuzyk.primetween": "1.5.3",
 
-    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.2.1",
-    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.2.1",
-    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.2.1",
-    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.2.1",
-    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.2.1"
+    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.3.0",
+    "com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.3.0",
+    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.3.0"
   }
 }
 ```
 
-Don’t need ads, IAP or Firebase yet? Leave those adapter lines out. The project still runs, using fake services in the Editor.
+Don’t need UI game-feel animations, ads, IAP or Firebase yet? Leave those lines out (if you omit `com.duktofn.puzzlekit-game-feel`, you can also omit `scopedRegistries` and `com.kyrylokuzyk.primetween`). The project still runs, using fake services in the Editor.
 
 Save the file and go back to Unity. If it warns you about a scoped registry or an unofficial source, just close the dialog.
 

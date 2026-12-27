@@ -49,16 +49,9 @@ namespace PuzzleKit.GameEditor
 
             try
             {
-                Directory.CreateDirectory(fullTarget);
-                WriteAtomic(Path.Combine(fullTarget, "levels_manifest.json"), bundle.ManifestJson ?? "{}");
-
-                if (!string.IsNullOrWhiteSpace(bundle.RemoteConfigJson))
-                {
-                    WriteAtomic(Path.Combine(fullTarget, "remote_config.json"), bundle.RemoteConfigJson);
-                }
-
-                string levelsDirectory = Path.Combine(fullTarget, "levels");
-                Directory.CreateDirectory(levelsDirectory);
+                string levelsDirectory = Path.GetFullPath(Path.Combine(fullTarget, "levels"));
+                List<(string DestinationPath, string Content)> validatedLevels = new List<(string, string)>();
+                HashSet<string> expectedFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
                 if (bundle.LevelFiles != null)
                 {
@@ -66,21 +59,58 @@ namespace PuzzleKit.GameEditor
                     {
                         ct.ThrowIfCancellationRequested();
                         string relativeFile = NormalizeLevelRelativePath(entry.Key);
-                        string destinationPath = Path.GetFullPath(Path.Combine(levelsDirectory, relativeFile));
-                        if (!destinationPath.StartsWith(levelsDirectory, StringComparison.OrdinalIgnoreCase))
+                        if (string.IsNullOrWhiteSpace(relativeFile))
                         {
                             return UniTask.FromResult(new PublishResult(false, fullTarget, $"Invalid level file path '{entry.Key}'."));
                         }
 
-                        string parentDir = Path.GetDirectoryName(destinationPath);
-                        if (!string.IsNullOrEmpty(parentDir))
+                        string destinationPath = Path.GetFullPath(Path.Combine(levelsDirectory, relativeFile.Replace('/', Path.DirectorySeparatorChar)));
+                        if (!GameEditorWorkspace.IsPathInsideDirectory(destinationPath, levelsDirectory))
                         {
-                            Directory.CreateDirectory(parentDir);
+                            return UniTask.FromResult(new PublishResult(false, fullTarget, $"Invalid level file path '{entry.Key}'."));
                         }
 
-                        WriteAtomic(destinationPath, entry.Value ?? "{}");
+                        if (!expectedFiles.Add(destinationPath))
+                        {
+                            return UniTask.FromResult(new PublishResult(false, fullTarget, $"Duplicate level file path '{entry.Key}'."));
+                        }
+
+                        validatedLevels.Add((destinationPath, entry.Value ?? "{}"));
                     }
                 }
+
+                Directory.CreateDirectory(fullTarget);
+                Directory.CreateDirectory(levelsDirectory);
+
+                for (int i = 0; i < validatedLevels.Count; i++)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    string destinationPath = validatedLevels[i].DestinationPath;
+                    string parentDir = Path.GetDirectoryName(destinationPath);
+                    if (!string.IsNullOrEmpty(parentDir))
+                    {
+                        Directory.CreateDirectory(parentDir);
+                    }
+
+                    WriteAtomic(destinationPath, validatedLevels[i].Content);
+                }
+
+                string[] existingLevelFiles = Directory.GetFiles(levelsDirectory, "*.json", SearchOption.AllDirectories);
+                for (int i = 0; i < existingLevelFiles.Length; i++)
+                {
+                    string existingFullPath = Path.GetFullPath(existingLevelFiles[i]);
+                    if (!expectedFiles.Contains(existingFullPath))
+                    {
+                        File.Delete(existingFullPath);
+                    }
+                }
+
+                if (!string.IsNullOrWhiteSpace(bundle.RemoteConfigJson))
+                {
+                    WriteAtomic(Path.Combine(fullTarget, "remote_config.json"), bundle.RemoteConfigJson);
+                }
+
+                WriteAtomic(Path.Combine(fullTarget, "levels_manifest.json"), bundle.ManifestJson ?? "{}");
 
                 return UniTask.FromResult(new PublishResult(true, fullTarget));
             }

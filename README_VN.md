@@ -10,7 +10,8 @@ Template làm game puzzle mobile trên Unity 6.7 LTS, chạy iOS và Android, m�
 
 | Gói | Làm gì | Có cần không? |
 |---|---|---|
-| `com.duktofn.puzzlekit-core` | Phần nền: lưu game an toàn, Coin/Gem, túi đồ và booster, điểm danh Daily/Weekly chống chỉnh đồng hồ, sự kiện và ưu đãi có thời hạn, âm thanh, rung, song ngữ Anh/Việt, hàng đợi popup, hiệu ứng UI, cập nhật level qua CDN, analytics và menu debug cho QA. | Bắt buộc |
+| `com.duktofn.puzzlekit-core` | Phần nền: lưu game an toàn, Coin/Gem, túi đồ và booster, điểm danh Daily/Weekly chống chỉnh đồng hồ, sự kiện và ưu đãi có thời hạn, âm thanh, rung, song ngữ Anh/Việt, hàng đợi popup, cập nhật level qua CDN, analytics và menu debug cho QA. | Bắt buộc |
+| `com.duktofn.puzzlekit-game-feel` | Hiệu ứng UI dùng PrimeTween (`UIGameFeelPreset`, `UIGameFeelPlayer`) và hiệu ứng xu bay/văng dạng pool (`CurrencyFlyAnimation`, `CurrencyScatterAnimation`). | Tùy chọn (cần PrimeTween) |
 | `com.duktofn.puzzlekit-game-editor` | Cửa sổ công cụ (`Window > PuzzleKit > Game Editor`) để quản lý level, giá Shop, phần thưởng, tần suất quảng cáo, bản dịch, chơi thử, kiểm tra level có giải được không và xuất file lên CDN. Không cần mở code. | Nên cài |
 | `com.duktofn.puzzlekit-adapter-levelplay` | Quảng cáo LevelPlay (Rewarded, Interstitial, Banner) và hộp thoại xin quyền ATT/GDPR. | Khi có quảng cáo |
 | `com.duktofn.puzzlekit-adapter-unityiap` | Mua hàng trong app qua Unity IAP v5 trên Google Play và App Store, có Restore Purchases cho iOS. | Khi có IAP |
@@ -22,7 +23,7 @@ Bạn cần Unity `6000.7.0f1` với template URP (2D hoặc 3D), và máy đã 
 
 ### 1. Sửa `manifest.json`
 
-Mở `Packages/manifest.json` trong dự án mới. Thêm khối `scopedRegistries` (PrimeTween cần cái này) và các gói bạn muốn vào `dependencies`:
+Mở `Packages/manifest.json` trong dự án mới và thêm các gói bạn muốn vào `dependencies`. Lưu ý khối `scopedRegistries` và `com.kyrylokuzyk.primetween` chỉ cần khi bạn cài `com.duktofn.puzzlekit-game-feel` (không bắt buộc cho `com.duktofn.puzzlekit-core`):
 
 ```json
 {
@@ -38,16 +39,17 @@ Mở `Packages/manifest.json` trong dự án mới. Thêm khối `scopedRegistri
     "jp.hadashikick.vcontainer": "https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#1.20.0",
     "com.kyrylokuzyk.primetween": "1.5.3",
 
-    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.2.0",
-    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.2.0",
-    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.2.0",
-    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.2.0",
-    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.2.0"
+    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.3.0",
+    "com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.3.0",
+    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.3.0",
+    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.3.0"
   }
 }
 ```
 
-Chưa cần quảng cáo, IAP hay Firebase thì bỏ dòng adapter tương ứng. Dự án vẫn chạy được, dùng bản giả lập trong Editor.
+Chưa cần hiệu ứng UI game-feel, quảng cáo, IAP hay Firebase thì bỏ dòng tương ứng (nếu bỏ `com.duktofn.puzzlekit-game-feel`, có thể bỏ luôn `scopedRegistries` và `com.kyrylokuzyk.primetween`). Dự án vẫn chạy được, dùng bản giả lập trong Editor.
 
 Lưu file rồi quay lại Unity. Nếu có cảnh báo về scoped registry hay nguồn không chính thức, cứ đóng hộp thoại.
 

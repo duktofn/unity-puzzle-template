@@ -95,7 +95,11 @@ namespace PuzzleKit.Core
                     Action<T>[] reentrantSnapshot = _handlers.ToArray();
                     for (int i = 0; i < reentrantSnapshot.Length; i++)
                     {
-                        reentrantSnapshot[i].Invoke(message);
+                        Action<T> handler = reentrantSnapshot[i];
+                        if (_handlers.Contains(handler))
+                        {
+                            handler.Invoke(message);
+                        }
                     }
 
                     return;
@@ -111,7 +115,11 @@ namespace PuzzleKit.Core
                 {
                     for (int i = 0; i < _dispatchBuffer.Count; i++)
                     {
-                        _dispatchBuffer[i].Invoke(message);
+                        Action<T> handler = _dispatchBuffer[i];
+                        if (_handlers.Contains(handler))
+                        {
+                            handler.Invoke(message);
+                        }
                     }
                 }
                 finally
@@ -150,16 +158,6 @@ namespace PuzzleKit.Core
                 Action<T> handler = _handler;
                 _handler = null;
                 channel.Unsubscribe(handler);
-            }
-        }
-
-        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-        private sealed class NoOpDisposable : IDisposable
-        {
-            public static readonly NoOpDisposable Instance = new NoOpDisposable();
-
-            public void Dispose()
-            {
             }
         }
     }

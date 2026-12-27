@@ -9,6 +9,8 @@ namespace PuzzleKit.Core
 {
     public sealed class UnityWebRequestTimeProbe : ITimeHttpProbe
     {
+        private const double MaxAgeSeconds = 31536000d;
+
         public async UniTask<DateTime?> FetchUtcAsync(string endpoint, float timeoutSeconds, CancellationToken ct)
         {
             if (string.IsNullOrWhiteSpace(endpoint))
@@ -16,29 +18,38 @@ namespace PuzzleKit.Core
                 return null;
             }
 
-            var utc = await SendProbeAsync(endpoint, UnityWebRequest.kHttpVerbHEAD, timeoutSeconds, ct);
-            if (utc.HasValue)
+            var headResult = await SendProbeAsync(endpoint, UnityWebRequest.kHttpVerbHEAD, timeoutSeconds, ct);
+            if (headResult.Utc.HasValue)
             {
-                return utc;
+                return headResult.Utc;
             }
 
-            return await SendProbeAsync(endpoint, UnityWebRequest.kHttpVerbGET, timeoutSeconds, ct);
+            if (headResult.ResponseCode <= 0)
+            {
+                return null;
+            }
+
+            var getResult = await SendProbeAsync(endpoint, UnityWebRequest.kHttpVerbGET, timeoutSeconds, ct);
+            return getResult.Utc;
         }
 
-        private static async UniTask<DateTime?> SendProbeAsync(
+        private static async UniTask<(DateTime? Utc, long ResponseCode)> SendProbeAsync(
             string endpoint,
             string method,
             float timeoutSeconds,
             CancellationToken ct)
         {
-            using var request = new UnityWebRequest(endpoint, method);
-            request.downloadHandler = new DownloadHandlerBuffer();
-            request.timeout = Mathf.Max(1, Mathf.CeilToInt(timeoutSeconds));
-            request.SetRequestHeader("Cache-Control", "no-cache");
-
+            UnityWebRequest request = null;
             try
             {
+                request = new UnityWebRequest(endpoint, method);
+                request.downloadHandler = new DownloadHandlerBuffer();
+                request.timeout = Mathf.Max(1, Mathf.CeilToInt(timeoutSeconds));
+                request.SetRequestHeader("Cache-Control", "no-cache, no-store");
+                request.SetRequestHeader("Pragma", "no-cache");
+
                 await request.SendWebRequest().ToUniTask(cancellationToken: ct);
+                return (ParseServerUtc(request.GetResponseHeader("Date"), request.GetResponseHeader("Age")), request.responseCode);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -46,13 +57,20 @@ namespace PuzzleKit.Core
             }
             catch (Exception)
             {
-                return null;
-            }
+                if (request == null)
+                {
+                    return (null, 0);
+                }
 
-            return ParseServerUtc(request.GetResponseHeader("Date"), request.GetResponseHeader("Age"));
+                return (ParseServerUtc(request.GetResponseHeader("Date"), request.GetResponseHeader("Age")), request.responseCode);
+            }
+            finally
+            {
+                request?.Dispose();
+            }
         }
 
-        private static DateTime? ParseServerUtc(string dateHeader, string ageHeader)
+        public static DateTime? ParseServerUtc(string dateHeader, string ageHeader)
         {
             if (string.IsNullOrWhiteSpace(dateHeader))
             {
@@ -71,7 +89,10 @@ namespace PuzzleKit.Core
             var utc = parsed.UtcDateTime;
             if (!string.IsNullOrWhiteSpace(ageHeader) &&
                 double.TryParse(ageHeader, NumberStyles.Float, CultureInfo.InvariantCulture, out var ageSeconds) &&
-                ageSeconds > 0d)
+                double.IsFinite(ageSeconds) &&
+                ageSeconds > 0d &&
+                ageSeconds <= MaxAgeSeconds &&
+                ageSeconds <= (DateTime.MaxValue - utc).TotalSeconds - 0.001d)
             {
                 utc = utc.AddSeconds(ageSeconds);
             }

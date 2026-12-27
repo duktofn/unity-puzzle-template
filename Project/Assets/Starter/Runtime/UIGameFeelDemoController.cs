@@ -5,8 +5,10 @@ using System.Threading;
 using Cysharp.Threading.Tasks;
 using PrimeTween;
 using PuzzleKit.Core;
+using PuzzleKit.GameFeel;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Audio;
 using UnityEngine.InputSystem;
 
 namespace PuzzleKit.Starter
@@ -34,7 +36,7 @@ namespace PuzzleKit.Starter
         [SerializeField] private UIGameFeelPreset _gameFeelPreset;
         [SerializeField] private AudioSource _musicSource;
         [SerializeField] private AudioSource _sfxSource;
-#if PUZZLEKIT_DEBUG || DEBUG
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
         [SerializeField] private DebugOverlay _debugOverlay;
 #endif
 
@@ -107,7 +109,6 @@ namespace PuzzleKit.Starter
         [SerializeField] private TMP_Text _popupPrimaryLabel;
         [SerializeField] private UnityEngine.UI.Button _popupCloseButton;
 
-        [SerializeField] private RectTransform _flyFxContainer;
         [SerializeField] private Sprite _roundedPillSprite;
 
         private MessageBus _messageBus;
@@ -149,6 +150,8 @@ namespace PuzzleKit.Starter
 
         private CurrencyFlyAnimation _currencyFly;
         private CurrencyScatterAnimation _currencyScatter;
+        private readonly List<ScriptableObject> _runtimeCreatedAssets = new List<ScriptableObject>();
+        private UIButtonJuice[] _wiredButtons;
 
         private void Awake()
         {
@@ -188,9 +191,42 @@ namespace PuzzleKit.Starter
                 _localizationService.LocaleChanged -= RefreshLocalizedTexts;
             }
 
+            if (_wiredButtons != null)
+            {
+                for (int i = 0; i < _wiredButtons.Length; i++)
+                {
+                    if (_wiredButtons[i] != null)
+                    {
+                        _wiredButtons[i].OnPlayClickSound = null;
+                    }
+                }
+
+                _wiredButtons = null;
+            }
+
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
+            if (_debugOverlay != null)
+            {
+                _debugOverlay.AnalyticsService = null;
+                _debugOverlay.OnGrantCurrency = null;
+                _debugOverlay.OnJumpToLevel = null;
+                _debugOverlay.OnWipeSave = null;
+            }
+#endif
+
             _audioService?.Dispose();
             _saveService?.Dispose();
             _messageBus?.Dispose();
+
+            for (int i = 0; i < _runtimeCreatedAssets.Count; i++)
+            {
+                if (_runtimeCreatedAssets[i] != null)
+                {
+                    Destroy(_runtimeCreatedAssets[i]);
+                }
+            }
+
+            _runtimeCreatedAssets.Clear();
         }
 
         public void SelectTab(int index)
@@ -210,15 +246,13 @@ namespace PuzzleKit.Starter
             AnimateProgressBar(_progressValue);
             UpdateLevelLabels();
 
-            long beforeCoins = _economyService.GetBalance(CoinId);
             _economyService.Grant(CoinId, PlayRewardCoins, "demo_play_reward");
-            long afterCoins = _economyService.GetBalance(CoinId);
 
             _hapticService.Play(HapticType.Success);
             SpawnFlyingTokens(_playButtonRect, _coinPill, CasualPalette.SunnyGold, FlyTokenCount, () =>
             {
                 PunchRect(_coinPill);
-                RollCoinDisplay(beforeCoins, afterCoins);
+                RollCoinDisplay();
             });
             ShowToast($"+{PlayRewardCoins} Coins  |  {FormatLevelText(_currentLevel)}");
         }
@@ -233,6 +267,11 @@ namespace PuzzleKit.Starter
 
         public void TriggerPopupQueueDemo()
         {
+            if (_isPopupAnimating || IsPopupOpen || _popupQueue.IsProcessing)
+            {
+                return;
+            }
+
             _popupQueue.Enqueue("special_deal", ct => ShowPopupAsync(
                 "Special Deal",
                 "Limited-time starter bundle: 2x Coins + 50 Gems for your next puzzle streak!",
@@ -240,9 +279,8 @@ namespace PuzzleKit.Starter
                 CasualPalette.CoralAccent,
                 () =>
                 {
-                    long before = _economyService.GetBalance(CoinId);
                     _economyService.Grant(CoinId, 200, "popup_special_deal");
-                    RollCoinDisplay(before, _economyService.GetBalance(CoinId));
+                    RollCoinDisplay();
                     PunchRect(_coinPill);
                 },
                 ct));
@@ -254,9 +292,8 @@ namespace PuzzleKit.Starter
                 CasualPalette.SunnyGold,
                 () =>
                 {
-                    long before = _economyService.GetBalance(CoinId);
                     _economyService.Grant(CoinId, 100, "popup_daily_reward");
-                    RollCoinDisplay(before, _economyService.GetBalance(CoinId));
+                    RollCoinDisplay();
                     PunchRect(_coinPill);
                 },
                 ct));
@@ -285,7 +322,6 @@ namespace PuzzleKit.Starter
 
         public void TriggerExchangeGemToCoin()
         {
-            long beforeGems = _economyService.GetBalance(GemId);
             if (!_economyService.TrySpend(new Cost(GemId, ExchangeGemCost), "demo_gem_exchange"))
             {
                 if (_exchangeCardRect != null)
@@ -298,17 +334,16 @@ namespace PuzzleKit.Starter
                 return;
             }
 
-            long beforeCoins = _economyService.GetBalance(CoinId);
             _economyService.Grant(CoinId, ExchangeCoinGrant, "demo_gem_exchange");
 
-            RollGemDisplay(beforeGems, _economyService.GetBalance(GemId));
+            RollGemDisplay();
             PunchRect(_gemPill);
             _hapticService.Play(HapticType.Success);
 
             SpawnFlyingTokens(_exchangeCardRect, _coinPill, CasualPalette.SunnyGold, FlyTokenCount, () =>
             {
                 PunchRect(_coinPill);
-                RollCoinDisplay(beforeCoins, _economyService.GetBalance(CoinId));
+                RollCoinDisplay();
             });
             ShowToast($"+{ExchangeCoinGrant} Coins!");
         }
@@ -345,13 +380,14 @@ namespace PuzzleKit.Starter
 
         private void InitializeServices()
         {
-            _runtimePreset = _gameFeelPreset != null ? _gameFeelPreset : ScriptableObject.CreateInstance<UIGameFeelPreset>();
-            SaveConfig saveConfig = _saveConfig != null ? _saveConfig : ScriptableObject.CreateInstance<SaveConfig>();
-            CurrencyConfig currencyConfig = _currencyConfig != null ? _currencyConfig : ScriptableObject.CreateInstance<CurrencyConfig>();
-            ShopConfig shopConfig = _shopConfig != null ? _shopConfig : ScriptableObject.CreateInstance<ShopConfig>();
-            AudioConfig audioConfig = _audioConfig != null ? _audioConfig : ScriptableObject.CreateInstance<AudioConfig>();
-            LocalizationConfig localizationConfig = _localizationConfig != null ? _localizationConfig : ScriptableObject.CreateInstance<LocalizationConfig>();
+            _runtimePreset = GetOrCreateConfig(_gameFeelPreset);
+            SaveConfig saveConfig = GetOrCreateConfig(_saveConfig);
+            CurrencyConfig currencyConfig = GetOrCreateConfig(_currencyConfig);
+            ShopConfig shopConfig = GetOrCreateConfig(_shopConfig);
+            AudioConfig audioConfig = GetOrCreateConfig(_audioConfig);
+            LocalizationConfig localizationConfig = GetOrCreateConfig(_localizationConfig);
             IapConfig runtimeIapConfig = BuildRuntimeIapConfig(_iapConfig);
+            _runtimeCreatedAssets.Add(runtimeIapConfig);
 
             _messageBus = new MessageBus();
             _analyticsService = new AnalyticsService();
@@ -374,6 +410,7 @@ namespace PuzzleKit.Starter
                 _economyService.SetBalance(GemId, InitialGems, "demo_seed");
             }
 
+            EnsureAudioSourceMixerGroups(audioConfig);
             _audioService = new AudioService(_saveService, audioConfig, _messageBus, _musicSource, _sfxSource);
             _hapticService = new HapticService(_saveService);
             _localizationService = new CsvLocalizationService(localizationConfig, _saveService);
@@ -397,22 +434,20 @@ namespace PuzzleKit.Starter
             _androidBackHandler = new AndroidBackHandler();
             _androidBackHandler.SetHomeExitHandler(ShowExitConfirmPopup);
 
-#if PUZZLEKIT_DEBUG || DEBUG
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
             if (_debugOverlay != null)
             {
                 _debugOverlay.AnalyticsService = _analyticsService;
                 _debugOverlay.OnGrantCurrency = (currencyId, amount) =>
                 {
-                    long before = _economyService.GetBalance(currencyId);
                     _economyService.Grant(currencyId, amount, "debug_overlay");
-                    long after = _economyService.GetBalance(currencyId);
                     if (currencyId == CoinId)
                     {
-                        RollCoinDisplay(before, after);
+                        RollCoinDisplay();
                     }
                     else if (currencyId == GemId)
                     {
-                        RollGemDisplay(before, after);
+                        RollGemDisplay();
                     }
                 };
                 _debugOverlay.OnJumpToLevel = level =>
@@ -429,6 +464,32 @@ namespace PuzzleKit.Starter
                 };
             }
 #endif
+        }
+
+        private void EnsureAudioSourceMixerGroups(AudioConfig audioConfig)
+        {
+            if (audioConfig.Mixer == null)
+            {
+                return;
+            }
+
+            if (_musicSource != null && _musicSource.outputAudioMixerGroup == null)
+            {
+                AudioMixerGroup[] musicGroups = audioConfig.Mixer.FindMatchingGroups("Music");
+                if (musicGroups.Length > 0)
+                {
+                    _musicSource.outputAudioMixerGroup = musicGroups[0];
+                }
+            }
+
+            if (_sfxSource != null && _sfxSource.outputAudioMixerGroup == null)
+            {
+                AudioMixerGroup[] sfxGroups = audioConfig.Mixer.FindMatchingGroups("SFX");
+                if (sfxGroups.Length > 0)
+                {
+                    _sfxSource.outputAudioMixerGroup = sfxGroups[0];
+                }
+            }
         }
 
         private static IapConfig BuildRuntimeIapConfig(IapConfig source)
@@ -464,14 +525,26 @@ namespace PuzzleKit.Starter
             return runtimeConfig;
         }
 
+        private T GetOrCreateConfig<T>(T serializedConfig) where T : ScriptableObject
+        {
+            if (serializedConfig != null)
+            {
+                return serializedConfig;
+            }
+
+            T created = ScriptableObject.CreateInstance<T>();
+            _runtimeCreatedAssets.Add(created);
+            return created;
+        }
+
         private void WireButtonJuice()
         {
-            UIButtonJuice[] buttons = FindObjectsByType<UIButtonJuice>(FindObjectsInactive.Include);
+            _wiredButtons = FindObjectsByType<UIButtonJuice>(FindObjectsInactive.Include);
             AudioClip defaultClick = _audioConfig != null ? _audioConfig.DefaultButtonClickClip : null;
-            for (int i = 0; i < buttons.Length; i++)
+            for (int i = 0; i < _wiredButtons.Length; i++)
             {
-                buttons[i].Configure(_runtimePreset, defaultClick);
-                buttons[i].OnPlayClickSound = clip =>
+                _wiredButtons[i].Configure(_runtimePreset, defaultClick);
+                _wiredButtons[i].OnPlayClickSound = clip =>
                 {
                     AudioClip toPlay = clip != null ? clip : defaultClick;
                     _audioService.PlaySfx(toPlay);
@@ -523,9 +596,8 @@ namespace PuzzleKit.Starter
                     CasualPalette.SunnyGold,
                     () =>
                     {
-                        long before = _economyService.GetBalance(CoinId);
                         _economyService.Grant(CoinId, 100, "daily_checkin");
-                        RollCoinDisplay(before, _economyService.GetBalance(CoinId));
+                        RollCoinDisplay();
                         PunchRect(_coinPill);
                         PlayScatterBurst(CasualPalette.SunnyGold);
                     }));
@@ -540,12 +612,10 @@ namespace PuzzleKit.Starter
                     CasualPalette.CoralAccent,
                     () =>
                     {
-                        long beforeCoins = _economyService.GetBalance(CoinId);
-                        long beforeGems = _economyService.GetBalance(GemId);
                         _economyService.Grant(CoinId, 250, "special_deal");
                         _economyService.Grant(GemId, 50, "special_deal");
-                        RollCoinDisplay(beforeCoins, _economyService.GetBalance(CoinId));
-                        RollGemDisplay(beforeGems, _economyService.GetBalance(GemId));
+                        RollCoinDisplay();
+                        RollGemDisplay();
                         PunchRect(_coinPill);
                         PunchRect(_gemPill);
                         PlayScatterBurst(CasualPalette.AmethystGem);
@@ -586,6 +656,7 @@ namespace PuzzleKit.Starter
             {
                 _musicToggle.onValueChanged.AddListener(isOn =>
                 {
+                    UpdateToggleKnob(_musicToggle, isOn);
                     _audioService.MusicMuted = !isOn;
                     ShowToast($"{_localizationService.Get("music")}: {(isOn ? "ON" : "OFF")}");
                 });
@@ -600,6 +671,7 @@ namespace PuzzleKit.Starter
             {
                 _sfxToggle.onValueChanged.AddListener(isOn =>
                 {
+                    UpdateToggleKnob(_sfxToggle, isOn);
                     _audioService.SfxMuted = !isOn;
                     ShowToast($"{_localizationService.Get("sfx")}: {(isOn ? "ON" : "OFF")}");
                 });
@@ -614,6 +686,7 @@ namespace PuzzleKit.Starter
             {
                 _hapticsToggle.onValueChanged.AddListener(isOn =>
                 {
+                    UpdateToggleKnob(_hapticsToggle, isOn);
                     _hapticService.Enabled = isOn;
                     ShowToast($"{_localizationService.Get("haptics")}: {(isOn ? "ON" : "OFF")}");
                 });
@@ -657,7 +730,9 @@ namespace PuzzleKit.Starter
 
             if (_musicToggle != null)
             {
-                _musicToggle.SetIsOnWithoutNotify(!_audioService.MusicMuted);
+                bool musicOn = !_audioService.MusicMuted;
+                _musicToggle.SetIsOnWithoutNotify(musicOn);
+                UpdateToggleKnob(_musicToggle, musicOn);
             }
 
             if (_musicSlider != null)
@@ -667,7 +742,9 @@ namespace PuzzleKit.Starter
 
             if (_sfxToggle != null)
             {
-                _sfxToggle.SetIsOnWithoutNotify(!_audioService.SfxMuted);
+                bool sfxOn = !_audioService.SfxMuted;
+                _sfxToggle.SetIsOnWithoutNotify(sfxOn);
+                UpdateToggleKnob(_sfxToggle, sfxOn);
             }
 
             if (_sfxSlider != null)
@@ -678,6 +755,7 @@ namespace PuzzleKit.Starter
             if (_hapticsToggle != null)
             {
                 _hapticsToggle.SetIsOnWithoutNotify(_hapticService.Enabled);
+                UpdateToggleKnob(_hapticsToggle, _hapticService.Enabled);
             }
 
             if (_toastCanvasGroup != null)
@@ -891,47 +969,60 @@ namespace PuzzleKit.Starter
             }
         }
 
-        private void RollCoinDisplay(long fromValue, long toValue)
+        private static void UpdateToggleKnob(UnityEngine.UI.Toggle toggle, bool isOn)
         {
-            _displayedCoins = toValue;
+            Transform knob = toggle.transform.Find("Knob") ?? toggle.transform.Find("Checkmark/Knob");
+            if (knob is RectTransform knobRect)
+            {
+                float anchorX = isOn ? 1f : 0f;
+                knobRect.anchorMin = new Vector2(anchorX, 0.5f);
+                knobRect.anchorMax = new Vector2(anchorX, 0.5f);
+                knobRect.pivot = new Vector2(anchorX, 0.5f);
+                knobRect.anchoredPosition = new Vector2(isOn ? -8f : 8f, 0f);
+            }
+        }
+
+        private void RollCoinDisplay()
+        {
+            long targetCoins = _economyService.GetBalance(CoinId);
             if (_coinText == null)
             {
+                _displayedCoins = targetCoins;
                 return;
             }
 
             _coinRollTween.Stop();
             _coinRollTween = UIGameFeelPlayer.PlayCounterRoll(
-                fromValue,
-                toValue,
+                _coinText,
+                _displayedCoins,
+                targetCoins,
                 _runtimePreset,
                 val =>
                 {
-                    if (_coinText != null)
-                    {
-                        _coinText.text = val.ToString("N0");
-                    }
+                    _displayedCoins = val;
+                    _coinText.text = val.ToString("N0");
                 });
         }
 
-        private void RollGemDisplay(long fromValue, long toValue)
+        private void RollGemDisplay()
         {
-            _displayedGems = toValue;
+            long targetGems = _economyService.GetBalance(GemId);
             if (_gemText == null)
             {
+                _displayedGems = targetGems;
                 return;
             }
 
             _gemRollTween.Stop();
             _gemRollTween = UIGameFeelPlayer.PlayCounterRoll(
-                fromValue,
-                toValue,
+                _gemText,
+                _displayedGems,
+                targetGems,
                 _runtimePreset,
                 val =>
                 {
-                    if (_gemText != null)
-                    {
-                        _gemText.text = val.ToString("N0");
-                    }
+                    _displayedGems = val;
+                    _gemText.text = val.ToString("N0");
                 });
         }
 
@@ -1002,30 +1093,30 @@ namespace PuzzleKit.Starter
                 onArrived?.Invoke();
             }
 
-            _currencyFly.OnCoinArrived += HandleArrived;
-            try
+            await _currencyFly.PlayAsync(
+                sourceRect.position,
+                targetRect,
+                isScreenPos: false,
+                sourceTransform: sourceRect,
+                externalCt: _cts.Token,
+                onCoinArrived: HandleArrived);
+
+            if (!_cts.IsCancellationRequested)
             {
-                await _currencyFly.PlayAsync(sourceRect.position, targetRect, isScreenPos: false, sourceTransform: sourceRect, externalCt: _cts.Token);
                 HandleArrived();
-            }
-            finally
-            {
-                _currencyFly.OnCoinArrived -= HandleArrived;
             }
         }
 
         private async UniTaskVoid PurchaseGemsAsync(CancellationToken ct)
         {
-            long beforeGems = _economyService.GetBalance(GemId);
             PurchaseResult result = await _iapService.PurchaseAsync(GemPackProductId, ct);
             if (result.Status == PurchaseStatus.Succeeded)
             {
-                long afterGems = _economyService.GetBalance(GemId);
                 _hapticService.Play(HapticType.Success);
                 SpawnFlyingTokens(_buyGemsCardRect, _gemPill, CasualPalette.AmethystGem, FlyTokenCount, () =>
                 {
                     PunchRect(_gemPill);
-                    RollGemDisplay(beforeGems, afterGems);
+                    RollGemDisplay();
                 });
                 ShowToast("+100 Gems Purchased!");
             }

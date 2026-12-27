@@ -3,8 +3,7 @@
   "rootNamespace": "PuzzleKit.Demo3D",
   "references": [
     "PuzzleKit.Core.Runtime",
-    "UniTask",
-    "VContainer"
+    "UniTask"
   ],
   "includePlatforms": [],
   "excludePlatforms": [],

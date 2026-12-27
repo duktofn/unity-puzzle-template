@@ -15,7 +15,7 @@ namespace PuzzleKit.Core
                 builder.RegisterInstance(_popupPriorityConfig);
             }
 
-            builder.Register<HomePopupQueue>(Lifetime.Scoped);
+            builder.Register(_ => new HomePopupQueue(_popupPriorityConfig), Lifetime.Scoped);
             ConfigureHomeServices(builder);
         }
 

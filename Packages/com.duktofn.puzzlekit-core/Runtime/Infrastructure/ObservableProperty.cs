@@ -8,6 +8,7 @@ namespace PuzzleKit.Core
     {
         private T _value;
         private Action<T>[] _listeners = Array.Empty<Action<T>>();
+        private int _version;
         private bool _isDisposed;
 
         public ObservableProperty(T initialValue = default)
@@ -29,10 +30,22 @@ namespace PuzzleKit.Core
             }
 
             _value = newValue;
+            int version = ++_version;
             Action<T>[] snapshot = _listeners;
             for (int i = 0; i < snapshot.Length; i++)
             {
-                snapshot[i].Invoke(newValue);
+                if (_isDisposed || _version != version)
+                {
+                    return;
+                }
+
+                Action<T> listener = snapshot[i];
+                if (Array.IndexOf(_listeners, listener) < 0)
+                {
+                    continue;
+                }
+
+                listener.Invoke(newValue);
             }
         }
 
@@ -57,7 +70,15 @@ namespace PuzzleKit.Core
             Subscription token = new Subscription(this, listener);
             if (notifyImmediately)
             {
-                listener.Invoke(_value);
+                try
+                {
+                    listener.Invoke(_value);
+                }
+                catch
+                {
+                    Unsubscribe(listener);
+                    throw;
+                }
             }
 
             return token;
@@ -125,16 +146,6 @@ namespace PuzzleKit.Core
                 Action<T> listener = _listener;
                 _listener = null;
                 owner.Unsubscribe(listener);
-            }
-        }
-
-        [Unity.Scripting.LifecycleManagement.NoAutoStaticsCleanup]
-        private sealed class NoOpDisposable : IDisposable
-        {
-            public static readonly NoOpDisposable Instance = new NoOpDisposable();
-
-            public void Dispose()
-            {
             }
         }
     }

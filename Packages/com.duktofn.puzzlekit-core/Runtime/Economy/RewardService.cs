@@ -120,18 +120,23 @@ namespace PuzzleKit.Core
             }
 
             var dailyState = _saveService.State.dailyState;
-            dailyState.lastClaimDateUtc = FormatDate(GetCurrentRewardDateUtc());
-            dailyState.claimCount++;
-
             var grants = _config.DailyRewards ?? Array.Empty<RewardGrant>();
-            ApplyGrants(grants, "daily_reward");
 
-            _analytics?.Track("daily_reward_claimed", new Dictionary<string, object>
+            using (_saveService.BeginSaveBatch())
             {
-                { "claim_count", dailyState.claimCount }
-            });
+                dailyState.lastClaimDateUtc = FormatDate(GetCurrentRewardDateUtc());
+                dailyState.claimCount++;
 
-            _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+                ApplyGrants(grants, "daily_reward");
+
+                _analytics?.Track("daily_reward_claimed", new Dictionary<string, object>
+                {
+                    { "claim_count", dailyState.claimCount }
+                });
+
+                _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+            }
+
             return grants;
         }
 
@@ -158,20 +163,25 @@ namespace PuzzleKit.Core
                 nextDay = 1;
             }
 
-            weeklyState.streakDay = nextDay;
-            weeklyState.lastClaimDateUtc = FormatDate(today);
-            weeklyState.recoveryAvailable = false;
-            weeklyState.brokenStreakDay = 0;
-
             var grants = GetWeeklyGrantsForDay(nextDay);
-            ApplyGrants(grants, "weekly_reward");
 
-            _analytics?.Track("weekly_reward_claimed", new Dictionary<string, object>
+            using (_saveService.BeginSaveBatch())
             {
-                { "streak_day", nextDay }
-            });
+                weeklyState.streakDay = nextDay;
+                weeklyState.lastClaimDateUtc = FormatDate(today);
+                weeklyState.recoveryAvailable = false;
+                weeklyState.brokenStreakDay = 0;
 
-            _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+                ApplyGrants(grants, "weekly_reward");
+
+                _analytics?.Track("weekly_reward_claimed", new Dictionary<string, object>
+                {
+                    { "streak_day", nextDay }
+                });
+
+                _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+            }
+
             return grants;
         }
 
@@ -184,27 +194,34 @@ namespace PuzzleKit.Core
 
             var isAdVerified = string.Equals(source, RewardedAdSource, StringComparison.OrdinalIgnoreCase);
             var recoveryCost = _config.StreakRecoveryCost;
-            if (!isAdVerified && !string.IsNullOrEmpty(recoveryCost.currencyId) && recoveryCost.amount > 0)
+            var requiresSpend = !isAdVerified && !string.IsNullOrEmpty(recoveryCost.currencyId) && recoveryCost.amount > 0;
+            if (requiresSpend && !_economyService.CanAfford(recoveryCost))
             {
-                if (!_economyService.TrySpend(recoveryCost, source ?? "weekly_streak_recovery"))
-                {
-                    return false;
-                }
+                return false;
             }
 
             var weeklyState = _saveService.State.weeklyState;
-            weeklyState.streakDay = weeklyState.brokenStreakDay;
-            weeklyState.brokenStreakDay = 0;
-            weeklyState.recoveryAvailable = false;
-            weeklyState.lastClaimDateUtc = FormatDate(GetCurrentRewardDateUtc().AddDays(-1));
-
-            _analytics?.Track("weekly_streak_recovered", new Dictionary<string, object>
+            using (_saveService.BeginSaveBatch())
             {
-                { "restored_streak_day", weeklyState.streakDay },
-                { "source", source ?? string.Empty }
-            });
+                if (requiresSpend && !_economyService.TrySpend(recoveryCost, source ?? "weekly_streak_recovery"))
+                {
+                    return false;
+                }
 
-            _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+                weeklyState.streakDay = weeklyState.brokenStreakDay;
+                weeklyState.brokenStreakDay = 0;
+                weeklyState.recoveryAvailable = false;
+                weeklyState.lastClaimDateUtc = FormatDate(GetCurrentRewardDateUtc().AddDays(-1));
+
+                _analytics?.Track("weekly_streak_recovered", new Dictionary<string, object>
+                {
+                    { "restored_streak_day", weeklyState.streakDay },
+                    { "source", source ?? string.Empty }
+                });
+
+                _saveService.SaveAsync(SaveReason.RewardClaim, CancellationToken.None).Forget();
+            }
+
             return true;
         }
 
@@ -222,7 +239,9 @@ namespace PuzzleKit.Core
                 return;
             }
 
-            if (_config.StreakRecoveryEnabled)
+            if (_config.StreakRecoveryEnabled &&
+                weeklyState.streakDay > 0 &&
+                (weeklyState.streakDay % _config.WeeklyDays.Count) != 0)
             {
                 weeklyState.recoveryAvailable = true;
                 weeklyState.brokenStreakDay = weeklyState.streakDay;

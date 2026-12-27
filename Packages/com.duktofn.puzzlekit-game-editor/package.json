@@ -1,6 +1,6 @@
 {
   "name": "com.duktofn.puzzlekit-game-editor",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "PuzzleKit Game Editor",
   "description": "Unified modular Game Editor window for levels, configs, solvability harness, and CDN publishing.",
   "unity": "6000.7",
@@ -8,6 +8,6 @@
     "name": "PuzzleKit"
   },
   "dependencies": {
-    "com.duktofn.puzzlekit-core": "0.2.0"
+    "com.duktofn.puzzlekit-core": "0.3.0"
   }
 }

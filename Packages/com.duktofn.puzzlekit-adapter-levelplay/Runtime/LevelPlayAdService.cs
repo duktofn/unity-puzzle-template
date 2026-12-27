@@ -13,6 +13,7 @@ namespace PuzzleKit.Adapters.LevelPlay
         private readonly LevelPlayConfig _config;
         private readonly AdsConfig _adsConfig;
         private readonly IAnalyticsService _analytics;
+        private readonly CancellationTokenSource _disposeCts = new CancellationTokenSource();
 
         private LevelPlayRewardedAd _rewardedAd;
         private LevelPlayInterstitialAd _interstitialAd;
@@ -20,10 +21,20 @@ namespace PuzzleKit.Adapters.LevelPlay
         private UniTaskCompletionSource<bool> _initTcs;
         private UniTaskCompletionSource<AdResult> _rewardedTcs;
         private UniTaskCompletionSource<AdResult> _interstitialTcs;
+        private bool _initListenersSubscribed;
         private bool _isInitialized;
         private bool _rewardEarned;
+        private int _rewardedShowGeneration;
+        private int _rewardEarnedGeneration = -1;
         private bool _isLoadingRewarded;
         private bool _isLoadingInterstitial;
+        private bool _isLoadingBanner;
+        private int _rewardedRetryAttempt;
+        private int _interstitialRetryAttempt;
+        private int _bannerRetryAttempt;
+        private bool _rewardedRetryScheduled;
+        private bool _interstitialRetryScheduled;
+        private bool _bannerRetryScheduled;
         private bool _bannerLoaded;
         private bool _bannerDesiredVisible;
         private bool _disposed;
@@ -45,19 +56,21 @@ namespace PuzzleKit.Adapters.LevelPlay
                 return;
             }
 
-            LevelPlayPrivacySettings.SetCOPPA(_adsConfig.childDirected);
-
-#if UNITY_EDITOR || DEBUG || PUZZLEKIT_DEBUG
-            if (_config.enableTestSuiteInDev)
+            if (_initTcs == null)
             {
-                LevelPlaySdk.SetMetaData("is_test_suite", "enable");
-            }
+                LevelPlayPrivacySettings.SetCOPPA(_adsConfig.childDirected);
+
+#if PUZZLEKIT_DEBUG || DEBUG || UNITY_EDITOR
+                if (_config.enableTestSuiteInDev)
+                {
+                    LevelPlaySdk.SetMetaData("is_test_suite", "enable");
+                }
 #endif
 
-            _initTcs = new UniTaskCompletionSource<bool>();
-            LevelPlaySdk.OnInitSuccess += HandleInitSuccess;
-            LevelPlaySdk.OnInitFailed += HandleInitFailed;
-            LevelPlaySdk.Init(_config.ActiveAppKey);
+                _initTcs = new UniTaskCompletionSource<bool>();
+                SubscribeInitListeners();
+                LevelPlaySdk.Init(_config.ActiveAppKey);
+            }
 
             await _initTcs.Task.AttachExternalCancellation(ct);
         }
@@ -79,6 +92,11 @@ namespace PuzzleKit.Adapters.LevelPlay
 
         public async UniTask<AdResult> ShowRewardedAsync(string placementId, CancellationToken ct)
         {
+            if (ct.IsCancellationRequested)
+            {
+                return AdResult.Canceled;
+            }
+
             if (!IsRewardedReady(placementId))
             {
                 LoadRewarded();
@@ -90,28 +108,45 @@ namespace PuzzleKit.Adapters.LevelPlay
                 return AdResult.Failed;
             }
 
+            _rewardedShowGeneration++;
             _rewardEarned = false;
+            _rewardEarnedGeneration = -1;
             _rewardedTcs = new UniTaskCompletionSource<AdResult>();
 
-            using (ct.Register(() => _rewardedTcs?.TrySetResult(AdResult.Canceled)))
+            try
             {
-                if (string.IsNullOrEmpty(placementId))
+                using (ct.Register(() => _rewardedTcs?.TrySetResult(AdResult.Canceled)))
                 {
-                    _rewardedAd.ShowAd();
-                }
-                else
-                {
-                    _rewardedAd.ShowAd(placementName: placementId);
-                }
+                    if (ct.IsCancellationRequested)
+                    {
+                        return AdResult.Canceled;
+                    }
 
-                AdResult result = await _rewardedTcs.Task;
+                    if (string.IsNullOrEmpty(placementId))
+                    {
+                        _rewardedAd.ShowAd();
+                    }
+                    else
+                    {
+                        _rewardedAd.ShowAd(placementName: placementId);
+                    }
+
+                    return await _rewardedTcs.Task;
+                }
+            }
+            finally
+            {
                 _rewardedTcs = null;
-                return result;
             }
         }
 
         public async UniTask<AdResult> ShowInterstitialAsync(string trigger, CancellationToken ct)
         {
+            if (ct.IsCancellationRequested)
+            {
+                return AdResult.Canceled;
+            }
+
             if (!IsInterstitialReady())
             {
                 LoadInterstitial();
@@ -125,26 +160,46 @@ namespace PuzzleKit.Adapters.LevelPlay
 
             _interstitialTcs = new UniTaskCompletionSource<AdResult>();
 
-            using (ct.Register(() => _interstitialTcs?.TrySetResult(AdResult.Canceled)))
+            try
             {
-                if (string.IsNullOrEmpty(trigger))
+                using (ct.Register(() => _interstitialTcs?.TrySetResult(AdResult.Canceled)))
                 {
-                    _interstitialAd.ShowAd();
-                }
-                else
-                {
-                    _interstitialAd.ShowAd(placementName: trigger);
-                }
+                    if (ct.IsCancellationRequested)
+                    {
+                        return AdResult.Canceled;
+                    }
 
-                AdResult result = await _interstitialTcs.Task;
+                    if (string.IsNullOrEmpty(trigger))
+                    {
+                        _interstitialAd.ShowAd();
+                    }
+                    else
+                    {
+                        _interstitialAd.ShowAd(placementName: trigger);
+                    }
+
+                    return await _interstitialTcs.Task;
+                }
+            }
+            finally
+            {
                 _interstitialTcs = null;
-                return result;
             }
         }
 
         public void SetBannerVisible(bool visible)
         {
             _bannerDesiredVisible = visible;
+            if (visible)
+            {
+                EnsureBannerCreated();
+                if (_bannerAd != null && !_bannerLoaded && !_isLoadingBanner && !_bannerRetryScheduled)
+                {
+                    _bannerRetryAttempt = 0;
+                    LoadBanner();
+                }
+            }
+
             if (_bannerAd == null || !_bannerLoaded)
             {
                 return;
@@ -170,8 +225,9 @@ namespace PuzzleKit.Adapters.LevelPlay
             }
 
             _disposed = true;
-            LevelPlaySdk.OnInitSuccess -= HandleInitSuccess;
-            LevelPlaySdk.OnInitFailed -= HandleInitFailed;
+            _disposeCts.Cancel();
+            _disposeCts.Dispose();
+            UnsubscribeInitListeners();
 
             if (_rewardedAd != null)
             {
@@ -181,6 +237,7 @@ namespace PuzzleKit.Adapters.LevelPlay
                 _rewardedAd.OnAdClosed -= HandleRewardedClosed;
                 _rewardedAd.OnAdDisplayFailed -= HandleRewardedDisplayFailed;
                 _rewardedAd.OnAdImpressionDataReady -= HandleImpressionDataReady;
+                _rewardedAd.DestroyAd();
                 _rewardedAd = null;
             }
 
@@ -198,36 +255,75 @@ namespace PuzzleKit.Adapters.LevelPlay
             if (_bannerAd != null)
             {
                 _bannerAd.OnAdLoaded -= HandleBannerLoaded;
+                _bannerAd.OnAdLoadFailed -= HandleBannerLoadFailed;
                 _bannerAd.OnAdImpressionDataReady -= HandleImpressionDataReady;
                 _bannerAd.DestroyAd();
                 _bannerAd = null;
             }
 
-            _initTcs?.TrySetCanceled();
+            UniTaskCompletionSource<bool> initTcs = _initTcs;
+            _initTcs = null;
+            initTcs?.TrySetCanceled();
             _rewardedTcs?.TrySetResult(AdResult.Canceled);
             _interstitialTcs?.TrySetResult(AdResult.Canceled);
         }
 
-        private void HandleInitSuccess(LevelPlayConfiguration configuration)
+        private void SubscribeInitListeners()
         {
-            LevelPlaySdk.OnInitSuccess -= HandleInitSuccess;
-            LevelPlaySdk.OnInitFailed -= HandleInitFailed;
-
-            if (_disposed)
+            if (_initListenersSubscribed)
             {
                 return;
             }
 
-            _isInitialized = true;
-            CreateAds();
-            _initTcs?.TrySetResult(true);
+            LevelPlaySdk.OnInitSuccess += HandleInitSuccess;
+            LevelPlaySdk.OnInitFailed += HandleInitFailed;
+            _initListenersSubscribed = true;
+        }
+
+        private void UnsubscribeInitListeners()
+        {
+            if (!_initListenersSubscribed)
+            {
+                return;
+            }
+
+            LevelPlaySdk.OnInitSuccess -= HandleInitSuccess;
+            LevelPlaySdk.OnInitFailed -= HandleInitFailed;
+            _initListenersSubscribed = false;
+        }
+
+        private void HandleInitSuccess(LevelPlayConfiguration configuration)
+        {
+            UniTask.Post(() =>
+            {
+                UnsubscribeInitListeners();
+                if (_disposed || _isInitialized)
+                {
+                    return;
+                }
+
+                _isInitialized = true;
+                CreateAds();
+                UniTaskCompletionSource<bool> initTcs = _initTcs;
+                _initTcs = null;
+                initTcs?.TrySetResult(true);
+            });
         }
 
         private void HandleInitFailed(LevelPlayInitError error)
         {
-            LevelPlaySdk.OnInitSuccess -= HandleInitSuccess;
-            LevelPlaySdk.OnInitFailed -= HandleInitFailed;
-            _initTcs?.TrySetResult(false);
+            UniTask.Post(() =>
+            {
+                UnsubscribeInitListeners();
+                if (_disposed)
+                {
+                    return;
+                }
+
+                UniTaskCompletionSource<bool> initTcs = _initTcs;
+                _initTcs = null;
+                initTcs?.TrySetResult(false);
+            });
         }
 
         private void CreateAds()
@@ -257,25 +353,52 @@ namespace PuzzleKit.Adapters.LevelPlay
                 LoadInterstitial();
             }
 
-            string bannerId = _config.ActiveBannerAdUnitId;
-            if (_config.enableBanner && _adsConfig.bannerEnabled && !string.IsNullOrEmpty(bannerId))
+            if (_bannerDesiredVisible)
             {
-                LevelPlayBannerAd.Config bannerConfig = new LevelPlayBannerAd.Config.Builder()
-                    .SetSize(LevelPlayAdSize.BANNER)
-                    .SetPosition(LevelPlayBannerPosition.BottomCenter)
-                    .SetDisplayOnLoad(false)
-                    .SetRespectSafeArea(true)
-                    .Build();
-                _bannerAd = new LevelPlayBannerAd(bannerId, bannerConfig);
-                _bannerAd.OnAdLoaded += HandleBannerLoaded;
-                _bannerAd.OnAdImpressionDataReady += HandleImpressionDataReady;
-                _bannerAd.LoadAd();
+                EnsureBannerCreated();
             }
+        }
+
+        private void EnsureBannerCreated()
+        {
+            if (_bannerAd != null || !_isInitialized || _disposed || !_config.enableBanner)
+            {
+                return;
+            }
+
+            string bannerId = _config.ActiveBannerAdUnitId;
+            if (string.IsNullOrEmpty(bannerId))
+            {
+                return;
+            }
+
+            LevelPlayBannerAd.Config bannerConfig = new LevelPlayBannerAd.Config.Builder()
+                .SetSize(LevelPlayAdSize.BANNER)
+                .SetPosition(LevelPlayBannerPosition.BottomCenter)
+                .SetDisplayOnLoad(false)
+                .SetRespectSafeArea(true)
+                .Build();
+            _bannerAd = new LevelPlayBannerAd(bannerId, bannerConfig);
+            _bannerAd.OnAdLoaded += HandleBannerLoaded;
+            _bannerAd.OnAdLoadFailed += HandleBannerLoadFailed;
+            _bannerAd.OnAdImpressionDataReady += HandleImpressionDataReady;
+            LoadBanner();
+        }
+
+        private void LoadBanner()
+        {
+            if (_bannerAd == null || _isLoadingBanner || _bannerLoaded || _disposed)
+            {
+                return;
+            }
+
+            _isLoadingBanner = true;
+            _bannerAd.LoadAd();
         }
 
         private void LoadRewarded()
         {
-            if (_rewardedAd == null || _isLoadingRewarded)
+            if (_rewardedAd == null || _isLoadingRewarded || _disposed || _rewardedAd.IsAdReady())
             {
                 return;
             }
@@ -286,7 +409,7 @@ namespace PuzzleKit.Adapters.LevelPlay
 
         private void LoadInterstitial()
         {
-            if (_interstitialAd == null || _isLoadingInterstitial)
+            if (_interstitialAd == null || _isLoadingInterstitial || _disposed || _interstitialAd.IsAdReady())
             {
                 return;
             }
@@ -298,22 +421,59 @@ namespace PuzzleKit.Adapters.LevelPlay
         private void HandleRewardedLoaded(LevelPlayAdInfo adInfo)
         {
             _isLoadingRewarded = false;
+            _rewardedRetryAttempt = 0;
         }
 
         private void HandleRewardedLoadFailed(LevelPlayAdError error)
         {
             _isLoadingRewarded = false;
+            ScheduleRewardedRetryAsync().Forget();
+        }
+
+        private async UniTaskVoid ScheduleRewardedRetryAsync()
+        {
+            if (_disposed || _rewardedRetryScheduled)
+            {
+                return;
+            }
+
+            _rewardedRetryScheduled = true;
+            bool shouldLoad = false;
+            try
+            {
+                double delaySeconds = Math.Min(32d, Math.Pow(2d, Math.Min(_rewardedRetryAttempt + 1, 5)));
+                _rewardedRetryAttempt++;
+                bool canceled = await UniTask
+                    .Delay(TimeSpan.FromSeconds(delaySeconds), DelayType.Realtime, cancellationToken: _disposeCts.Token)
+                    .SuppressCancellationThrow();
+                shouldLoad = !canceled && !_disposed && _rewardedAd != null && !_rewardedAd.IsAdReady();
+            }
+            finally
+            {
+                _rewardedRetryScheduled = false;
+            }
+
+            if (shouldLoad)
+            {
+                LoadRewarded();
+            }
         }
 
         private void HandleRewardedEarned(LevelPlayAdInfo adInfo, LevelPlayReward reward)
         {
-            _rewardEarned = true;
+            if (_rewardedTcs != null)
+            {
+                _rewardEarned = true;
+                _rewardEarnedGeneration = _rewardedShowGeneration;
+            }
         }
 
         private void HandleRewardedClosed(LevelPlayAdInfo adInfo)
         {
-            AdResult result = _rewardEarned ? AdResult.Completed : AdResult.ClosedEarly;
+            bool earnedForCurrentShow = _rewardEarned && _rewardEarnedGeneration == _rewardedShowGeneration;
+            AdResult result = earnedForCurrentShow ? AdResult.Completed : AdResult.ClosedEarly;
             _rewardEarned = false;
+            _rewardEarnedGeneration = -1;
             _rewardedTcs?.TrySetResult(result);
             LoadRewarded();
         }
@@ -321,6 +481,7 @@ namespace PuzzleKit.Adapters.LevelPlay
         private void HandleRewardedDisplayFailed(LevelPlayAdInfo adInfo, LevelPlayAdError error)
         {
             _rewardEarned = false;
+            _rewardEarnedGeneration = -1;
             _rewardedTcs?.TrySetResult(AdResult.Failed);
             LoadRewarded();
         }
@@ -328,11 +489,42 @@ namespace PuzzleKit.Adapters.LevelPlay
         private void HandleInterstitialLoaded(LevelPlayAdInfo adInfo)
         {
             _isLoadingInterstitial = false;
+            _interstitialRetryAttempt = 0;
         }
 
         private void HandleInterstitialLoadFailed(LevelPlayAdError error)
         {
             _isLoadingInterstitial = false;
+            ScheduleInterstitialRetryAsync().Forget();
+        }
+
+        private async UniTaskVoid ScheduleInterstitialRetryAsync()
+        {
+            if (_disposed || _interstitialRetryScheduled)
+            {
+                return;
+            }
+
+            _interstitialRetryScheduled = true;
+            bool shouldLoad = false;
+            try
+            {
+                double delaySeconds = Math.Min(32d, Math.Pow(2d, Math.Min(_interstitialRetryAttempt + 1, 5)));
+                _interstitialRetryAttempt++;
+                bool canceled = await UniTask
+                    .Delay(TimeSpan.FromSeconds(delaySeconds), DelayType.Realtime, cancellationToken: _disposeCts.Token)
+                    .SuppressCancellationThrow();
+                shouldLoad = !canceled && !_disposed && _interstitialAd != null && !_interstitialAd.IsAdReady();
+            }
+            finally
+            {
+                _interstitialRetryScheduled = false;
+            }
+
+            if (shouldLoad)
+            {
+                LoadInterstitial();
+            }
         }
 
         private void HandleInterstitialClosed(LevelPlayAdInfo adInfo)
@@ -349,11 +541,56 @@ namespace PuzzleKit.Adapters.LevelPlay
 
         private void HandleBannerLoaded(LevelPlayAdInfo adInfo)
         {
+            _isLoadingBanner = false;
             _bannerLoaded = true;
+            _bannerRetryAttempt = 0;
             if (_bannerDesiredVisible)
             {
                 _bannerAd.ShowAd();
                 _bannerAd.ResumeAutoRefresh();
+            }
+            else
+            {
+                _bannerAd.HideAd();
+                _bannerAd.PauseAutoRefresh();
+            }
+        }
+
+        private void HandleBannerLoadFailed(LevelPlayAdError error)
+        {
+            _isLoadingBanner = false;
+            if (_bannerDesiredVisible && !_disposed)
+            {
+                ScheduleBannerRetryAsync().Forget();
+            }
+        }
+
+        private async UniTaskVoid ScheduleBannerRetryAsync()
+        {
+            if (_disposed || _bannerRetryScheduled || !_bannerDesiredVisible)
+            {
+                return;
+            }
+
+            _bannerRetryScheduled = true;
+            bool shouldLoad = false;
+            try
+            {
+                double delaySeconds = Math.Min(32d, Math.Pow(2d, Math.Min(_bannerRetryAttempt + 1, 5)));
+                _bannerRetryAttempt++;
+                bool canceled = await UniTask
+                    .Delay(TimeSpan.FromSeconds(delaySeconds), DelayType.Realtime, cancellationToken: _disposeCts.Token)
+                    .SuppressCancellationThrow();
+                shouldLoad = !canceled && !_disposed && _bannerDesiredVisible && _bannerAd != null;
+            }
+            finally
+            {
+                _bannerRetryScheduled = false;
+            }
+
+            if (shouldLoad)
+            {
+                LoadBanner();
             }
         }
 

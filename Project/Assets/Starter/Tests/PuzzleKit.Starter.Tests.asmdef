@@ -1,0 +1,26 @@
+{
+  "name": "PuzzleKit.Starter.Tests",
+  "rootNamespace": "PuzzleKit.Starter.Tests",
+  "references": [
+    "PuzzleKit.Starter.Runtime",
+    "PuzzleKit.GameFeel.Runtime",
+    "PrimeTween.Runtime",
+    "UniTask",
+    "UnityEngine.UI",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
