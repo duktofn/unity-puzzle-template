@@ -1,0 +1,21 @@
+{
+  "name": "PuzzleKit.UILayout.Runtime",
+  "rootNamespace": "PuzzleKit.UILayout",
+  "references": [
+    "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameFeel.Runtime",
+    "PrimeTween.Runtime",
+    "UniTask",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

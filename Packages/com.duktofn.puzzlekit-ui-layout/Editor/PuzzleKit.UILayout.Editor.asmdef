@@ -1,0 +1,23 @@
+{
+  "name": "PuzzleKit.UILayout.Editor",
+  "rootNamespace": "PuzzleKit.UILayout.Editor",
+  "references": [
+    "PuzzleKit.UILayout.Runtime",
+    "PuzzleKit.Core.Runtime",
+    "PuzzleKit.GameFeel.Runtime",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro",
+    "Unity.InputSystem"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

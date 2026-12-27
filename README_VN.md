@@ -12,6 +12,7 @@ Template làm game puzzle mobile trên Unity 6.7 LTS, chạy iOS và Android, m�
 |---|---|---|
 | `com.duktofn.puzzlekit-core` | Phần nền: lưu game an toàn, Coin/Gem, túi đồ và booster, điểm danh Daily/Weekly chống chỉnh đồng hồ, sự kiện và ưu đãi có thời hạn, âm thanh, rung, song ngữ Anh/Việt, hàng đợi popup, cập nhật level qua CDN, analytics và menu debug cho QA. | Bắt buộc |
 | `com.duktofn.puzzlekit-game-feel` | Hiệu ứng UI dùng PrimeTween (`UIGameFeelPreset`, `UIGameFeelPlayer`) và hiệu ứng xu bay/văng dạng pool (`CurrencyFlyAnimation`, `CurrencyScatterAnimation`). | Tùy chọn (cần PrimeTween) |
+| `com.duktofn.puzzlekit-ui-layout` | Bộ layout & view UI màn hình dọc (`1080x2340`): Loading, Main Menu 3 tab (Shop placeholder / Home / Settings có `TMP_Dropdown` chọn ngôn ngữ), popup Daily/Weekly Login ở Home, Gameplay HUD + booster, intro độ khó Dễ/Khó/Siêu khó, Pause và Win/Lose 2 pha, kèm công cụ tạo prefab/scene preview (text tĩnh đều là `Image`). | Tùy chọn (cần Game Feel) |
 | `com.duktofn.puzzlekit-game-editor` | Cửa sổ công cụ (`Window > PuzzleKit > Game Editor`) để quản lý level, giá Shop, phần thưởng, tần suất quảng cáo, bản dịch, chơi thử, kiểm tra level có giải được không và xuất file lên CDN. Không cần mở code. | Nên cài |
 | `com.duktofn.puzzlekit-adapter-levelplay` | Quảng cáo LevelPlay (Rewarded, Interstitial, Banner) và hộp thoại xin quyền ATT/GDPR. | Khi có quảng cáo |
 | `com.duktofn.puzzlekit-adapter-unityiap` | Mua hàng trong app qua Unity IAP v5 trên Google Play và App Store, có Restore Purchases cho iOS. | Khi có IAP |
@@ -39,12 +40,13 @@ Mở `Packages/manifest.json` trong dự án mới và thêm các gói bạn mu�
     "jp.hadashikick.vcontainer": "https://github.com/hadashiA/VContainer.git?path=VContainer/Assets/VContainer#1.20.0",
     "com.kyrylokuzyk.primetween": "1.5.3",
 
-    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.3.0",
-    "com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.3.0",
-    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.3.0",
-    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.3.0",
-    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.3.0",
-    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.3.0"
+    "com.duktofn.puzzlekit-core": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-core#v0.4.0",
+    "com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.4.0",
+    "com.duktofn.puzzlekit-ui-layout": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-ui-layout#v0.4.0",
+    "com.duktofn.puzzlekit-game-editor": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-editor#v0.4.0",
+    "com.duktofn.puzzlekit-adapter-levelplay": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-levelplay#v0.4.0",
+    "com.duktofn.puzzlekit-adapter-unityiap": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-unityiap#v0.4.0",
+    "com.duktofn.puzzlekit-adapter-firebase": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-adapter-firebase#v0.4.0"
   }
 }
 ```

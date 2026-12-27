@@ -9,18 +9,35 @@ namespace PuzzleKit.GameFeel
     {
         public static Tween PlayButtonPress(Transform target, UIGameFeelPreset preset, float? durationOverride = null)
         {
+            if (target == null || preset == null)
+            {
+                return default;
+            }
+
+            Tween.StopAll(target);
             float duration = durationOverride ?? preset.ButtonPressDuration;
             return Tween.Scale(target, preset.ButtonPressScale, duration, Ease.OutQuad, useUnscaledTime: true);
         }
 
         public static Tween PlayButtonRelease(Transform target, UIGameFeelPreset preset, float? durationOverride = null)
         {
+            if (target == null || preset == null)
+            {
+                return default;
+            }
+
+            Tween.StopAll(target);
             float duration = durationOverride ?? preset.ButtonReleaseDuration;
             return Tween.Scale(target, Vector3.one, duration, Ease.OutBack, useUnscaledTime: true);
         }
 
         public static Tween PlayButtonPunch(Transform target, UIGameFeelPreset preset, float? durationOverride = null)
         {
+            if (target == null || preset == null)
+            {
+                return default;
+            }
+
             float duration = durationOverride ?? preset.ButtonReleaseDuration;
             return Tween.PunchScale(target, Vector3.one * preset.ButtonPunchStrength, duration, useUnscaledTime: true);
         }
@@ -57,19 +74,20 @@ namespace PuzzleKit.GameFeel
                 return default;
             }
 
+            float duration = durationOverride ?? preset.PopupHideDuration;
+            Tween backdropTween = default;
             if (backdrop != null)
             {
                 Tween.StopAll(backdrop);
-                Tween.Alpha(backdrop, 0f, preset.PopupHideDuration, Ease.InQuad, useUnscaledTime: true);
+                backdropTween = Tween.Alpha(backdrop, 0f, duration, Ease.InQuad, useUnscaledTime: true);
             }
 
             if (panel == null)
             {
-                return default;
+                return backdropTween;
             }
 
             Tween.StopAll(panel);
-            float duration = durationOverride ?? preset.PopupHideDuration;
             return Tween.Scale(panel, preset.PopupStartScale, duration, Ease.InBack, useUnscaledTime: true);
         }
 
@@ -150,6 +168,7 @@ namespace PuzzleKit.GameFeel
                 return default;
             }
 
+            Tween.StopAll(fillImage);
             float duration = durationOverride ?? preset.ProgressFillDuration;
             float clampedTarget = Mathf.Clamp01(targetFill);
             return Tween.Custom(
@@ -164,6 +183,11 @@ namespace PuzzleKit.GameFeel
 
         public static Tween PlayErrorShake(Transform target, UIGameFeelPreset preset, float? durationOverride = null)
         {
+            if (target == null || preset == null)
+            {
+                return default;
+            }
+
             float duration = durationOverride ?? preset.ErrorShakeDuration;
             return Tween.ShakeLocalPosition(
                 target,

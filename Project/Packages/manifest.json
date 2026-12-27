@@ -11,7 +11,8 @@
   "testables": [
     "com.duktofn.puzzlekit-core",
     "com.duktofn.puzzlekit-game-editor",
-    "com.duktofn.puzzlekit-game-feel"
+    "com.duktofn.puzzlekit-game-feel",
+    "com.duktofn.puzzlekit-ui-layout"
   ],
   "dependencies": {
     "com.cysharp.unitask": "https://github.com/Cysharp/UniTask.git?path=src/UniTask/Assets/Plugins/UniTask#2.5.12",
@@ -22,6 +23,7 @@
     "com.duktofn.puzzlekit-core": "file:../../Packages/com.duktofn.puzzlekit-core",
     "com.duktofn.puzzlekit-game-editor": "file:../../Packages/com.duktofn.puzzlekit-game-editor",
     "com.duktofn.puzzlekit-game-feel": "file:../../Packages/com.duktofn.puzzlekit-game-feel",
+    "com.duktofn.puzzlekit-ui-layout": "file:../../Packages/com.duktofn.puzzlekit-ui-layout",
     "com.unity.external-dependency-manager": "2.1.1",
     "com.unity.ide.rider": "3.0.40",
     "com.unity.ide.visualstudio": "2.0.29",

@@ -5,7 +5,7 @@ UI game feel presets, PrimeTween animation helpers, and pooled currency fly and 
 ## Install via UPM Git URL
 
 ```json
-"com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.3.0"
+"com.duktofn.puzzlekit-game-feel": "https://github.com/duktofn/unity-puzzle-template.git?path=/Packages/com.duktofn.puzzlekit-game-feel#v0.4.0"
 ```
 
 ## Included Components

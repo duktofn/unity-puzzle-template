@@ -59,6 +59,17 @@
         "com.unity.ugui": "2.7.0"
       }
     },
+    "com.duktofn.puzzlekit-ui-layout": {
+      "version": "file:../../Packages/com.duktofn.puzzlekit-ui-layout",
+      "depth": 0,
+      "source": "local",
+      "dependencies": {
+        "com.duktofn.puzzlekit-core": "0.3.0",
+        "com.duktofn.puzzlekit-game-feel": "0.3.1",
+        "com.kyrylokuzyk.primetween": "1.5.3",
+        "com.unity.ugui": "2.7.0"
+      }
+    },
     "com.kyrylokuzyk.primetween": {
       "version": "1.5.3",
       "depth": 0,

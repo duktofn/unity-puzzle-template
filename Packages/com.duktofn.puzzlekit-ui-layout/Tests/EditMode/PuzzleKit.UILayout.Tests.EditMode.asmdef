@@ -1,0 +1,28 @@
+{
+  "name": "PuzzleKit.UILayout.Tests.EditMode",
+  "rootNamespace": "PuzzleKit.UILayout.Tests.EditMode",
+  "references": [
+    "PuzzleKit.UILayout.Runtime",
+    "PuzzleKit.UILayout.Editor",
+    "PuzzleKit.Core.Runtime",
+    "UnityEngine.UI",
+    "Unity.TextMeshPro",
+    "UnityEngine.TestRunner",
+    "UnityEditor.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": true,
+  "precompiledReferences": [
+    "nunit.framework.dll"
+  ],
+  "autoReferenced": false,
+  "defineConstraints": [
+    "UNITY_INCLUDE_TESTS"
+  ],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
