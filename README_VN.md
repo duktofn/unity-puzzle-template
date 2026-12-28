@@ -8,7 +8,7 @@ Template làm game puzzle mobile trên Unity 6.7 LTS, chạy iOS và Android, m�
 
 ## Các gói
 
-> Tài liệu hướng dẫn sử dụng chi tiết và Wiki cho từng gói nằm tại [Package Wiki](docs/wiki/Home.md).
+> Tài liệu hướng dẫn sử dụng chi tiết và Wiki tiếng Việt cho từng gói nằm tại [Package Wiki (Tiếng Việt)](docs/wiki/vi/Home.md) ([English](docs/wiki/Home.md)).
 
 | Gói | Làm gì | Có cần không? |
 |---|---|---|

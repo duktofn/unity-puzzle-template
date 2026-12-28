@@ -1,5 +1,7 @@
 # LevelPlay Adapter (`com.duktofn.puzzlekit-adapter-levelplay`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-adapter-levelplay.md)
+
 Isolated LevelPlay SDK 9.5+ adapter implementing `IAdService` and `IConsentService` from `com.duktofn.puzzlekit-core`.
 
 - **Package ID:** `com.duktofn.puzzlekit-adapter-levelplay`

@@ -1,5 +1,7 @@
 # PuzzleKit Game Feel (`com.duktofn.puzzlekit-game-feel`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-game-feel.md)
+
 **Version:** `0.3.1` · **Tag:** `com.duktofn.puzzlekit-game-feel@0.3.1` · **Namespace:** `PuzzleKit.GameFeel` · **Unity:** `6000.7` (6.7 LTS)
 
 PrimeTween-powered UI animation presets, unscaled-time game-feel helpers, and pooled currency fly/scatter FX for PuzzleKit games.

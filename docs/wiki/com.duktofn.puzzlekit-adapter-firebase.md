@@ -1,5 +1,7 @@
 # Firebase Adapter (`com.duktofn.puzzlekit-adapter-firebase`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-adapter-firebase.md)
+
 Isolated Firebase SDK adapter providing `FirebaseBootstrap`, `FirebaseAnalyticsCollector` (`IAnalyticsCollector`), and `FirebaseCrashReporter` (`ICrashReporter`) for `com.duktofn.puzzlekit-core`.
 
 - **Package ID:** `com.duktofn.puzzlekit-adapter-firebase`

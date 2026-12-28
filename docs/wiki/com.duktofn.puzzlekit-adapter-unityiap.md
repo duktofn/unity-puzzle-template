@@ -1,5 +1,7 @@
 # Unity IAP Adapter (`com.duktofn.puzzlekit-adapter-unityiap`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-adapter-unityiap.md)
+
 Isolated Unity IAP v5 (`StoreController`) adapter implementing `IIapService` and `IReceiptValidator` from `com.duktofn.puzzlekit-core`.
 
 - **Package ID:** `com.duktofn.puzzlekit-adapter-unityiap`

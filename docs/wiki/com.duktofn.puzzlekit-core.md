@@ -1,5 +1,7 @@
 # PuzzleKit Core (`com.duktofn.puzzlekit-core`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-core.md)
+
 Reusable mobile puzzle game foundation providing VContainer DI scopes, staged boot, crash-safe JSON persistence, level flow/CDN sync, economy/rewards/deals, monetization orchestration, audio/haptics/localization, viewport fitters, and Release build guards.
 
 ## Package Info & Installation

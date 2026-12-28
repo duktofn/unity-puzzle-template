@@ -1,5 +1,7 @@
 # PuzzleKit Documentation Wiki
 
+[Đọc bản tiếng Việt](vi/Home.md)
+
 Reusable mobile puzzle foundation for **Unity `6000.7.0f1`** (IL2CPP, Portrait `1080x2340`, 2D & Universal 3D URP).
 
 Core rule: **Zero-Core-Edit** — install packages via UPM, wire game-specific services in a `RootLifetimeScope` subclass, and never modify `Packages/com.duktofn.puzzlekit-core`.

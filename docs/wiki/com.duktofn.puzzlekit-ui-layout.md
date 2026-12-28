@@ -1,5 +1,7 @@
 # PuzzleKit UI Layout (`com.duktofn.puzzlekit-ui-layout`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-ui-layout.md)
+
 **Version:** `0.2.0` · **Tag:** `com.duktofn.puzzlekit-ui-layout@0.2.0` · **Namespace:** `PuzzleKit.UILayout` · **Unity:** `6000.7` (6.7 LTS)
 
 Portrait (`1080x2340`) casual puzzle UI layouts, extensible bottom-tab navigation, Home popup orchestration, gameplay HUD/end-flow views, and a 1-click starter prefab & preview scene builder.

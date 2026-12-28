@@ -1,5 +1,7 @@
 # PuzzleKit Game Editor (`com.duktofn.puzzlekit-game-editor`)
 
+[Đọc bản tiếng Việt](vi/com.duktofn.puzzlekit-game-editor.md)
+
 Modular Unity Editor window for authoring level packs, inspecting shared Core ScriptableObject configs, running async solvability checks, 1-click playtesting, and publishing atomic CDN level bundles.
 
 ## Package Info & Installation
