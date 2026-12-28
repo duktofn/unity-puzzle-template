@@ -46,3 +46,8 @@ crashlytics-build.properties
 .DS_Store
 Thumbs.db
 */AGENTS.md
+*/decisions
+*/IMPLEMENTATION_PLAN.md
+*/TEMPLATE_SPEC.md
+*/NEW_GAME_CHECKLIST.md
+.obsidian/
