@@ -188,69 +188,150 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
             containerRect.sizeDelta = new Vector2(1080f, 1920f);
 
             RectTransform shopPanel = CreateChildRect(containerRect, "ShopPanel").GetComponent<RectTransform>();
+            RectTransform albumPanel = CreateChildRect(containerRect, "AlbumPanel").GetComponent<RectTransform>();
             RectTransform homePanel = CreateChildRect(containerRect, "HomePanel").GetComponent<RectTransform>();
+            RectTransform eventsPanel = CreateChildRect(containerRect, "EventsPanel").GetComponent<RectTransform>();
             RectTransform settingsPanel = CreateChildRect(containerRect, "SettingsPanel").GetComponent<RectTransform>();
+            RectTransform duplicateAlbumPanel = CreateChildRect(containerRect, "DuplicateAlbumPanel").GetComponent<RectTransform>();
 
             GameObject viewGo = CreateChildRect(canvas, "NavView");
             viewGo.SetActive(false);
 
-            MainMenuNavigationView.TabSlot shopSlot = CreateTabSlot(viewGo.transform, "ShopTab");
-            MainMenuNavigationView.TabSlot homeSlot = CreateTabSlot(viewGo.transform, "HomeTab");
-            MainMenuNavigationView.TabSlot settingsSlot = CreateTabSlot(viewGo.transform, "SettingsTab");
+            MainMenuNavigationView.TabEntry shopEntry = CreateTabEntry(viewGo.transform, "shop", shopPanel);
+            MainMenuNavigationView.TabEntry albumEntry = CreateTabEntry(viewGo.transform, "album", albumPanel);
+            MainMenuNavigationView.TabEntry homeEntry = CreateTabEntry(viewGo.transform, "home", homePanel);
+            MainMenuNavigationView.TabEntry eventsEntry = CreateTabEntry(viewGo.transform, "events", eventsPanel);
+            MainMenuNavigationView.TabEntry settingsEntry = CreateTabEntry(viewGo.transform, "settings", settingsPanel);
+            MainMenuNavigationView.TabEntry duplicateAlbumEntry = CreateTabEntry(viewGo.transform, "album", duplicateAlbumPanel);
 
             MainMenuNavigationView view = viewGo.AddComponent<MainMenuNavigationView>();
-            SetField(view, "_shopTab", shopSlot);
-            SetField(view, "_homeTab", homeSlot);
-            SetField(view, "_settingsTab", settingsSlot);
-            SetField(view, "_shopPanelRoot", shopPanel);
-            SetField(view, "_homePanelRoot", homePanel);
-            SetField(view, "_settingsPanelRoot", settingsPanel);
+            SetField(view, "_tabs", new[]
+            {
+                shopEntry,
+                albumEntry,
+                homeEntry,
+                eventsEntry,
+                settingsEntry,
+                duplicateAlbumEntry
+            });
+            SetField(view, "_defaultTabId", MainMenuNavigationView.HomeTabId);
             SetField(view, "_slideDuration", 0.05f);
+
+            Assert.AreEqual(MainMenuNavigationView.HomeTabId, view.ActiveTabId);
+            Assert.AreEqual(MainMenuTab.Home, view.ActiveTab);
+            Assert.IsFalse(duplicateAlbumEntry.Root.gameObject.activeSelf);
+            Assert.IsFalse(duplicateAlbumEntry.PanelRoot.gameObject.activeSelf);
+            Assert.IsFalse(duplicateAlbumEntry.ActiveIndicator.activeSelf);
+
             viewGo.SetActive(true);
 
-            Assert.AreEqual(MainMenuTab.Home, view.ActiveTab);
-            Assert.AreEqual(-1080f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-2160f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-1080f, albumPanel.anchoredPosition.x, 0.5f);
             Assert.AreEqual(0f, homePanel.anchoredPosition.x, 0.5f);
-            Assert.AreEqual(1080f, settingsPanel.anchoredPosition.x, 0.5f);
-            Assert.IsFalse(shopSlot.ActiveIndicator.activeSelf);
-            Assert.IsTrue(homeSlot.ActiveIndicator.activeSelf);
-            Assert.IsFalse(settingsSlot.ActiveIndicator.activeSelf);
+            Assert.AreEqual(1080f, eventsPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(2160f, settingsPanel.anchoredPosition.x, 0.5f);
+            Assert.IsFalse(shopEntry.ActiveIndicator.activeSelf);
+            Assert.IsFalse(albumEntry.ActiveIndicator.activeSelf);
+            Assert.IsTrue(homeEntry.ActiveIndicator.activeSelf);
+            Assert.IsFalse(eventsEntry.ActiveIndicator.activeSelf);
+            Assert.IsFalse(settingsEntry.ActiveIndicator.activeSelf);
 
+            List<string> tabIdEvents = new List<string>();
             List<MainMenuTab> tabEvents = new List<MainMenuTab>();
+            view.TabIdChanged += id => tabIdEvents.Add(id);
             view.TabChanged += tab => tabEvents.Add(tab);
 
-            shopSlot.Button.onClick.Invoke();
-            Assert.AreEqual(MainMenuTab.Shop, view.ActiveTab);
-            CollectionAssert.AreEqual(new[] { MainMenuTab.Shop }, tabEvents);
+            duplicateAlbumEntry.Button.onClick.Invoke();
+            Assert.AreEqual(MainMenuNavigationView.HomeTabId, view.ActiveTabId);
+            Assert.AreEqual(0, tabIdEvents.Count);
+            Assert.AreEqual(0, tabEvents.Count);
+
+            Assert.IsTrue(view.SelectTab("album", animate: true));
+            Assert.AreEqual("album", view.ActiveTabId);
+            CollectionAssert.AreEqual(new[] { "album" }, tabIdEvents);
+            Assert.AreEqual(0, tabEvents.Count);
 
             await UniTask.WaitUntil(() =>
-                Mathf.Abs(shopPanel.anchoredPosition.x) <= 0.5f &&
+                Mathf.Abs(shopPanel.anchoredPosition.x + 1080f) <= 0.5f &&
+                Mathf.Abs(albumPanel.anchoredPosition.x) <= 0.5f &&
                 Mathf.Abs(homePanel.anchoredPosition.x - 1080f) <= 0.5f &&
-                Mathf.Abs(settingsPanel.anchoredPosition.x - 2160f) <= 0.5f)
+                Mathf.Abs(eventsPanel.anchoredPosition.x - 2160f) <= 0.5f &&
+                Mathf.Abs(settingsPanel.anchoredPosition.x - 3240f) <= 0.5f)
                 .Timeout(TimeSpan.FromSeconds(1));
-            Assert.AreEqual(0f, shopPanel.anchoredPosition.x, 0.5f);
-            Assert.AreEqual(1080f, homePanel.anchoredPosition.x, 0.5f);
-            Assert.AreEqual(2160f, settingsPanel.anchoredPosition.x, 0.5f);
-            Assert.IsTrue(shopSlot.ActiveIndicator.activeSelf);
-            Assert.IsFalse(homeSlot.ActiveIndicator.activeSelf);
+            Assert.IsTrue(albumEntry.ActiveIndicator.activeSelf);
+            Assert.IsFalse(homeEntry.ActiveIndicator.activeSelf);
 
-            view.SelectTab(MainMenuTab.Shop, animate: true);
-            Assert.AreEqual(1, tabEvents.Count);
+            Assert.IsTrue(view.SelectTab("album", animate: true));
+            Assert.AreEqual(1, tabIdEvents.Count);
 
-            view.SelectTab(MainMenuTab.Settings, animate: false);
+            Assert.IsTrue(view.SelectTab(MainMenuTab.Settings, animate: false));
+            Assert.AreEqual(MainMenuNavigationView.SettingsTabId, view.ActiveTabId);
             Assert.AreEqual(MainMenuTab.Settings, view.ActiveTab);
-            CollectionAssert.AreEqual(new[] { MainMenuTab.Shop, MainMenuTab.Settings }, tabEvents);
+            CollectionAssert.AreEqual(new[] { "album", "settings" }, tabIdEvents);
+            CollectionAssert.AreEqual(new[] { MainMenuTab.Settings }, tabEvents);
+
+            Assert.IsTrue(view.SelectTab(MainMenuTab.Home, animate: false));
+            Assert.IsTrue(view.SetTabVisible("album", false, animate: false));
+            Assert.IsFalse(view.IsTabVisible("album"));
+            Assert.IsFalse(albumEntry.Root.gameObject.activeSelf);
+            Assert.IsFalse(albumEntry.PanelRoot.gameObject.activeSelf);
+            Assert.IsFalse(albumEntry.ActiveIndicator.activeSelf);
+            Assert.IsFalse(view.SelectTab("album", animate: false));
+            Assert.AreEqual(-1080f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(0f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(1080f, eventsPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(2160f, settingsPanel.anchoredPosition.x, 0.5f);
+
+            albumPanel.anchoredPosition = new Vector2(1080f, 0f);
+            Assert.IsTrue(view.SetTabVisible("album", true, animate: true));
+            Assert.IsTrue(view.IsTabVisible("album"));
+            Assert.IsTrue(albumEntry.Root.gameObject.activeSelf);
+            Assert.IsTrue(albumEntry.PanelRoot.gameObject.activeSelf);
             Assert.AreEqual(-2160f, shopPanel.anchoredPosition.x, 0.5f);
-            Assert.AreEqual(-1080f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-1080f, albumPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(0f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(1080f, eventsPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(2160f, settingsPanel.anchoredPosition.x, 0.5f);
+            Tween[] panelTweens = GetField<Tween[]>(view, "_panelTweens");
+            for (int i = 0; i < panelTweens.Length; i++)
+            {
+                Assert.IsFalse(panelTweens[i].isAlive);
+            }
+
+            Assert.IsTrue(view.SelectTab("events", animate: false));
+            tabIdEvents.Clear();
+            tabEvents.Clear();
+
+            Assert.IsTrue(view.SetTabVisible("events", false, animate: false));
+            Assert.AreEqual(MainMenuNavigationView.HomeTabId, view.ActiveTabId);
+            Assert.AreEqual(MainMenuTab.Home, view.ActiveTab);
+            CollectionAssert.AreEqual(new[] { MainMenuNavigationView.HomeTabId }, tabIdEvents);
+            CollectionAssert.AreEqual(new[] { MainMenuTab.Home }, tabEvents);
+
+            Assert.IsTrue(view.SetTabVisible(MainMenuNavigationView.HomeTabId, false, animate: false));
+            Assert.AreEqual(MainMenuNavigationView.ShopTabId, view.ActiveTabId);
+            Assert.AreEqual(MainMenuTab.Shop, view.ActiveTab);
+            CollectionAssert.AreEqual(new[] { MainMenuNavigationView.HomeTabId, MainMenuNavigationView.ShopTabId }, tabIdEvents);
+            CollectionAssert.AreEqual(new[] { MainMenuTab.Home, MainMenuTab.Shop }, tabEvents);
+
+            Assert.IsTrue(view.SetTabVisible(MainMenuNavigationView.HomeTabId, true, animate: false));
+            Assert.IsTrue(view.SetTabVisible("events", true, animate: false));
+            Assert.IsTrue(view.SelectTab(MainMenuTab.Settings, animate: false));
+            Assert.AreEqual(-4320f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-3240f, albumPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-2160f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-1080f, eventsPanel.anchoredPosition.x, 0.5f);
             Assert.AreEqual(0f, settingsPanel.anchoredPosition.x, 0.5f);
 
             viewGo.SetActive(false);
             containerRect.sizeDelta = new Vector2(1440f, 1920f);
-            Assert.AreEqual(-2160f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-4320f, shopPanel.anchoredPosition.x, 0.5f);
 
             viewGo.SetActive(true);
-            Assert.AreEqual(-2880f, shopPanel.anchoredPosition.x, 0.5f);
-            Assert.AreEqual(-1440f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-5760f, shopPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-4320f, albumPanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-2880f, homePanel.anchoredPosition.x, 0.5f);
+            Assert.AreEqual(-1440f, eventsPanel.anchoredPosition.x, 0.5f);
             Assert.AreEqual(0f, settingsPanel.anchoredPosition.x, 0.5f);
         });
 
@@ -262,23 +343,50 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
             GameObject viewGo = CreateChildRect(parentGo.transform, "HomeView");
             viewGo.SetActive(false);
 
-            Button loginButton = CreateButton(viewGo.transform, "LoginBtn");
-            RectTransform badgeRect = CreateChildRect(loginButton.transform, "LoginBadge").GetComponent<RectTransform>();
-            badgeRect.gameObject.SetActive(false);
-            Button starterPackButton = CreateButton(viewGo.transform, "StarterPackBtn");
-            Button noAdsButton = CreateButton(viewGo.transform, "NoAdsBtn");
+            ScrollRect leftRail = CreateRailScrollRect(viewGo.transform, "LeftRail", viewportHeight: 360f);
+            leftRail.vertical = true;
+            HomePopupButtonSlot loginSlot = CreatePopupButtonSlot(leftRail.content, HomePopupIds.LoginRewards, visibleByDefault: true);
+            HomePopupButtonSlot starterSlot = CreatePopupButtonSlot(leftRail.content, HomePopupIds.StarterPack, visibleByDefault: true);
+            HomePopupButtonSlot noAdsSlot = CreatePopupButtonSlot(leftRail.content, HomePopupIds.NoAds, visibleByDefault: false);
+            HomePopupButtonSlot luckySpinSlot = CreatePopupButtonSlot(leftRail.content, "lucky_spin", visibleByDefault: false);
+            HomePopupButtonSlot piggyBankSlot = CreatePopupButtonSlot(leftRail.content, "piggy_bank", visibleByDefault: false);
+            HomePopupButtonSlot seasonPassSlot = CreatePopupButtonSlot(leftRail.content, "season_pass", visibleByDefault: false);
+            HomePopupButtonSlot duplicateNoAdsSlot = CreatePopupButtonSlot(leftRail.content, HomePopupIds.NoAds, visibleByDefault: true);
+            duplicateNoAdsSlot.BadgeRoot.gameObject.SetActive(true);
+
             Button playButton = CreateButton(viewGo.transform, "PlayBtn");
             TMP_Text playLevelText = CreateText(playButton.transform, "PlayLevelText");
 
             HomeScreenView view = viewGo.AddComponent<HomeScreenView>();
-            SetField(view, "_loginPopupButton", loginButton);
-            SetField(view, "_loginBadgeRoot", badgeRect);
-            SetField(view, "_starterPackButton", starterPackButton);
-            SetField(view, "_noAdsButton", noAdsButton);
+            SetField(view, "_popupButtons", new[]
+            {
+                loginSlot,
+                starterSlot,
+                noAdsSlot,
+                luckySpinSlot,
+                piggyBankSlot,
+                seasonPassSlot,
+                duplicateNoAdsSlot
+            });
+            SetField(view, "_leftRailScrollRect", leftRail);
             SetField(view, "_playButton", playButton);
             SetField(view, "_playButtonRect", playButton.GetComponent<RectTransform>());
             SetField(view, "_playLevelText", playLevelText);
             viewGo.SetActive(true);
+
+            await UniTask.NextFrame();
+
+            Assert.IsFalse(duplicateNoAdsSlot.Button.gameObject.activeSelf);
+            Assert.IsFalse(duplicateNoAdsSlot.BadgeRoot.gameObject.activeSelf);
+            Assert.IsFalse(leftRail.vertical);
+
+            Assert.IsTrue(view.SetPopupButtonVisible(HomePopupIds.NoAds, true));
+            Assert.IsTrue(view.SetPopupButtonVisible("lucky_spin", true));
+            Assert.IsTrue(view.SetPopupButtonVisible("piggy_bank", true));
+            Assert.IsTrue(view.SetPopupButtonVisible("season_pass", true));
+            Assert.IsTrue(leftRail.vertical);
+
+            Assert.IsFalse(view.SetPopupButtonVisible("unknown_popup", true));
 
             view.SetLevel(0);
             Assert.AreEqual("Level 1", playLevelText.text);
@@ -294,51 +402,89 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
             Assert.AreEqual("Level 8", playLevelText.text);
 
             parentGo.SetActive(false);
-            Assert.DoesNotThrow(() => view.SetLoginBadgeVisible(true));
-            Assert.IsTrue(badgeRect.gameObject.activeSelf);
-            Assert.IsFalse(GetField<Tween>(view, "_badgePulseTween").isAlive);
-            Assert.AreEqual(Vector3.one, badgeRect.localScale);
+            Assert.IsTrue(view.SetPopupBadgeVisible(HomePopupIds.LoginRewards, true));
+            Assert.IsTrue(view.SetPopupBadgeVisible("lucky_spin", true));
+            Assert.IsTrue(loginSlot.BadgeRoot.gameObject.activeSelf);
+            Assert.IsTrue(luckySpinSlot.BadgeRoot.gameObject.activeSelf);
+            Tween[] badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsFalse(badgeTweens[0].isAlive);
+            Assert.IsFalse(badgeTweens[3].isAlive);
+            Assert.AreEqual(Vector3.one, loginSlot.BadgeRoot.localScale);
+            Assert.AreEqual(Vector3.one, luckySpinSlot.BadgeRoot.localScale);
 
             parentGo.SetActive(true);
-            Assert.IsTrue(GetField<Tween>(view, "_badgePulseTween").isAlive);
-            await UniTask.WaitUntil(() => badgeRect.localScale.x > 1f).Timeout(TimeSpan.FromSeconds(1));
-            Assert.Greater(badgeRect.localScale.x, 1f);
+            badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsTrue(badgeTweens[0].isAlive);
+            Assert.IsFalse(badgeTweens[1].isAlive);
+            Assert.IsTrue(badgeTweens[3].isAlive);
+            await UniTask.WaitUntil(() => loginSlot.BadgeRoot.localScale.x > 1f && luckySpinSlot.BadgeRoot.localScale.x > 1f)
+                .Timeout(TimeSpan.FromSeconds(1));
+
+            Assert.IsTrue(view.SetPopupBadgeVisible(HomePopupIds.LoginRewards, false));
+            badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsFalse(loginSlot.BadgeRoot.gameObject.activeSelf);
+            Assert.IsFalse(badgeTweens[0].isAlive);
+            Assert.AreEqual(Vector3.one, loginSlot.BadgeRoot.localScale);
+            Assert.IsTrue(badgeTweens[3].isAlive);
+
+            Assert.IsTrue(view.SetPopupButtonVisible("lucky_spin", false));
+            badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsFalse(luckySpinSlot.Button.gameObject.activeSelf);
+            Assert.IsFalse(badgeTweens[3].isAlive);
+
+            Assert.IsTrue(view.SetPopupButtonVisible("lucky_spin", true));
+            badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsTrue(luckySpinSlot.Button.gameObject.activeSelf);
+            Assert.IsTrue(badgeTweens[3].isAlive);
 
             parentGo.SetActive(false);
-            Assert.IsFalse(GetField<Tween>(view, "_badgePulseTween").isAlive);
-            Assert.AreEqual(Vector3.one, badgeRect.localScale);
+            badgeTweens = GetField<Tween[]>(view, "_badgePulseTweens");
+            Assert.IsFalse(badgeTweens[3].isAlive);
+            Assert.AreEqual(Vector3.one, luckySpinSlot.BadgeRoot.localScale);
 
             parentGo.SetActive(true);
-            view.SetLoginBadgeVisible(false);
-            Assert.IsFalse(badgeRect.gameObject.activeSelf);
-            Assert.AreEqual(Vector3.one, badgeRect.localScale);
-
-            view.SetNoAdsVisible(false);
-            view.SetStarterPackVisible(false);
-            Assert.IsFalse(noAdsButton.gameObject.activeSelf);
-            Assert.IsFalse(starterPackButton.gameObject.activeSelf);
+            Assert.IsTrue(view.SetPopupBadgeVisible("lucky_spin", false));
+            Assert.IsFalse(view.IsPopupBadgeVisible("lucky_spin"));
 
             int playCount = 0;
-            int loginCount = 0;
-            int starterCount = 0;
-            int noAdsCount = 0;
+            List<string> clickedPopupIds = new List<string>();
             view.PlayClicked += () => playCount++;
-            view.LoginPopupClicked += () => loginCount++;
-            view.StarterPackClicked += () => starterCount++;
-            view.NoAdsClicked += () => noAdsCount++;
+            view.PopupButtonClicked += id => clickedPopupIds.Add(id);
 
             playButton.onClick.Invoke();
-            loginButton.onClick.Invoke();
-            starterPackButton.onClick.Invoke();
-            noAdsButton.onClick.Invoke();
+            loginSlot.Button.onClick.Invoke();
+            starterSlot.Button.onClick.Invoke();
+            noAdsSlot.Button.onClick.Invoke();
+            luckySpinSlot.Button.onClick.Invoke();
+            piggyBankSlot.Button.onClick.Invoke();
+            seasonPassSlot.Button.onClick.Invoke();
+            duplicateNoAdsSlot.Button.onClick.Invoke();
+
             Assert.AreEqual(1, playCount);
-            Assert.AreEqual(1, loginCount);
-            Assert.AreEqual(1, starterCount);
-            Assert.AreEqual(1, noAdsCount);
+            CollectionAssert.AreEqual(
+                new[]
+                {
+                    HomePopupIds.LoginRewards,
+                    HomePopupIds.StarterPack,
+                    HomePopupIds.NoAds,
+                    "lucky_spin",
+                    "piggy_bank",
+                    "season_pass"
+                },
+                clickedPopupIds);
+
+            Assert.IsTrue(view.SetPopupButtonVisible(HomePopupIds.NoAds, false));
+            Assert.IsTrue(view.SetPopupButtonVisible("lucky_spin", false));
+            Assert.IsTrue(view.SetPopupButtonVisible("piggy_bank", false));
+            Assert.IsTrue(view.SetPopupButtonVisible("season_pass", false));
+            Assert.IsFalse(view.IsPopupButtonVisible(HomePopupIds.NoAds));
+            Assert.IsFalse(leftRail.vertical);
 
             parentGo.SetActive(false);
             playButton.onClick.Invoke();
+            loginSlot.Button.onClick.Invoke();
             Assert.AreEqual(1, playCount);
+            Assert.AreEqual(6, clickedPopupIds.Count);
         });
 
         [UnityTest]
@@ -591,6 +737,351 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
             Assert.AreEqual(0, backHandler.ActivePopupCount);
             Assert.IsTrue(afterDisableRan);
             Assert.IsFalse(queue.IsProcessing);
+        });
+
+        [UnityTest]
+        public IEnumerator DailyWeeklyLoginPopup_MidShowTween_CloseImmediateReopenAndDisable_StayConsistent() => UniTask.ToCoroutine(async () =>
+        {
+            RectTransform canvas = CreateCanvas("LoginMidTweenCanvas");
+            GameObject popupGo = CreateChildRect(canvas, "DailyWeeklyHost");
+            GameObject popupRoot = CreateChildRect(popupGo.transform, "PopupRoot");
+            popupRoot.SetActive(false);
+
+            CanvasGroup backdrop = CreateChildRect(popupRoot.transform, "Backdrop").AddComponent<CanvasGroup>();
+            RectTransform cardRect = CreateChildRect(popupRoot.transform, "Card").GetComponent<RectTransform>();
+            UIGameFeelPreset preset = CreatePreset(popupShowDuration: 1.5f, popupHideDuration: 0.05f);
+
+            DailyWeeklyLoginPopupView popup = popupGo.AddComponent<DailyWeeklyLoginPopupView>();
+            SetField(popup, "_popupRoot", popupRoot);
+            SetField(popup, "_backdropCanvasGroup", backdrop);
+            SetField(popup, "_cardRect", cardRect);
+            SetField(popup, "_gameFeelPreset", preset);
+
+            RewardConfig rewardConfig = CreateRewardConfig(7);
+            FakeRewardService rewardService = new FakeRewardService
+            {
+                IsDailyEnabled = true,
+                IsWeeklyEnabled = true,
+                CanClaimDaily = true,
+                CanClaimWeekly = true
+            };
+            AndroidBackHandler backHandler = new AndroidBackHandler();
+            popup.Bind(rewardService, rewardConfig, backHandler);
+
+            int closedCount = 0;
+            popup.Closed += () => closedCount++;
+
+            UniTask firstShow = popup.ShowAsync(CancellationToken.None);
+            await UniTask.NextFrame();
+            Assert.IsTrue(popup.IsOpen);
+            Assert.IsTrue(popupRoot.activeSelf);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+            Assert.AreEqual(UniTaskStatus.Pending, firstShow.Status);
+            Assert.AreNotEqual(1f, cardRect.localScale.x);
+
+            popup.CloseImmediate();
+            Assert.IsFalse(popup.IsOpen);
+            Assert.IsFalse(popupRoot.activeSelf);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+            Assert.AreEqual(1, closedCount);
+
+            UniTask reopenShow = popup.ShowAsync(CancellationToken.None);
+            Assert.IsTrue(popup.IsOpen);
+            Assert.IsTrue(popupRoot.activeSelf);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+
+            await firstShow.Timeout(TimeSpan.FromSeconds(1));
+            await UniTask.NextFrame();
+            Assert.IsTrue(popup.IsOpen);
+            Assert.IsTrue(popupRoot.activeSelf);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+            Assert.AreEqual(1, closedCount);
+            Assert.AreEqual(UniTaskStatus.Pending, reopenShow.Status);
+
+            Assert.IsTrue(backHandler.HandleBack());
+            await reopenShow.Timeout(TimeSpan.FromSeconds(2));
+            Assert.IsFalse(popup.IsOpen);
+            Assert.IsFalse(popupRoot.activeSelf);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+            Assert.AreEqual(2, closedCount);
+
+            HomePopupQueue queue = new HomePopupQueue();
+            bool followUpRan = false;
+            queue.Enqueue(HomePopupIds.LoginRewards, ct => popup.ShowAsync(ct));
+            queue.Enqueue("after_mid_tween_disable", _ =>
+            {
+                followUpRan = true;
+                return UniTask.CompletedTask;
+            });
+
+            UniTask queueRun = queue.ProcessAllAsync(CancellationToken.None);
+            await UniTask.NextFrame();
+            Assert.IsTrue(popup.IsOpen);
+            Assert.IsTrue(popupRoot.activeSelf);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+            Assert.IsFalse(followUpRan);
+            Assert.AreNotEqual(1f, cardRect.localScale.x);
+
+            popupGo.SetActive(false);
+            Assert.IsFalse(popup.IsOpen);
+            Assert.IsFalse(popupRoot.activeSelf);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+
+            await queueRun.Timeout(TimeSpan.FromSeconds(2));
+            Assert.IsTrue(followUpRan);
+            Assert.IsFalse(queue.IsProcessing);
+            Assert.IsFalse(popup.IsOpen);
+        });
+
+        [UnityTest]
+        public IEnumerator HomePopupCoordinator_SingleModalDoubleTapAndSharedBackHandler_PreventsOverlap() => UniTask.ToCoroutine(async () =>
+        {
+            RectTransform canvas = CreateCanvas("CoordinatorModalCanvas");
+            GameObject homeGo = CreateChildRect(canvas, "HomeView");
+            homeGo.SetActive(false);
+
+            HomePopupButtonSlot loginSlot = CreatePopupButtonSlot(homeGo.transform, HomePopupIds.LoginRewards);
+            HomePopupButtonSlot starterSlot = CreatePopupButtonSlot(homeGo.transform, HomePopupIds.StarterPack);
+            HomePopupButtonSlot noAdsSlot = CreatePopupButtonSlot(homeGo.transform, HomePopupIds.NoAds);
+            HomePopupButtonSlot luckySlot = CreatePopupButtonSlot(homeGo.transform, "lucky_spin");
+
+            HomeScreenView homeView = homeGo.AddComponent<HomeScreenView>();
+            SetField(homeView, "_popupButtons", new[] { loginSlot, starterSlot, noAdsSlot, luckySlot });
+            homeGo.SetActive(true);
+
+            GameObject loginGo = CreateChildRect(canvas, "LoginPopupHost");
+            GameObject loginRoot = CreateChildRect(loginGo.transform, "LoginPopupRoot");
+            loginRoot.SetActive(false);
+            CanvasGroup loginBackdrop = CreateChildRect(loginRoot.transform, "Backdrop").AddComponent<CanvasGroup>();
+            RectTransform loginCard = CreateChildRect(loginRoot.transform, "Card").GetComponent<RectTransform>();
+            DailyWeeklyLoginPopupView loginPopup = loginGo.AddComponent<DailyWeeklyLoginPopupView>();
+            SetField(loginPopup, "_popupRoot", loginRoot);
+            SetField(loginPopup, "_backdropCanvasGroup", loginBackdrop);
+            SetField(loginPopup, "_cardRect", loginCard);
+
+            RewardConfig rewardConfig = CreateRewardConfig(7);
+            FakeRewardService rewardService = new FakeRewardService { IsDailyEnabled = true, CanClaimDaily = true };
+            AndroidBackHandler backHandler = new AndroidBackHandler();
+            loginPopup.Bind(rewardService, rewardConfig, backHandler);
+
+            FakeHomePopup starterPopup = new FakeHomePopup(HomePopupIds.StarterPack);
+            FakeHomePopup noAdsPopup = new FakeHomePopup(HomePopupIds.NoAds);
+            FakeHomePopup luckyPopup = new FakeHomePopup("lucky_spin");
+
+            GameObject coordinatorGo = CreateChildRect(canvas, "PopupCoordinator");
+            coordinatorGo.SetActive(false);
+            HomePopupCoordinator coordinator = coordinatorGo.AddComponent<HomePopupCoordinator>();
+            SetField(coordinator, "_homeScreenView", homeView);
+            SetField(coordinator, "_initialPopups", new MonoBehaviour[] { loginPopup });
+            coordinatorGo.SetActive(true);
+
+            HomePopupQueue queue = new HomePopupQueue();
+            coordinator.Bind(queue, backHandler);
+            Assert.IsTrue(coordinator.RegisterPopup(starterPopup));
+            Assert.IsTrue(coordinator.RegisterPopup(noAdsPopup));
+            Assert.IsTrue(coordinator.RegisterPopup(luckyPopup));
+
+            List<string> opened = new List<string>();
+            List<string> closed = new List<string>();
+            coordinator.PopupOpened += id => opened.Add(id);
+            coordinator.PopupClosed += id => closed.Add(id);
+
+            starterSlot.Button.onClick.Invoke();
+            starterSlot.Button.onClick.Invoke();
+            noAdsSlot.Button.onClick.Invoke();
+            Assert.IsFalse(coordinator.TryOpen(HomePopupIds.StarterPack));
+            Assert.IsFalse(coordinator.TryOpen(HomePopupIds.NoAds));
+            Assert.IsFalse(coordinator.TryOpen("lucky_spin"));
+            Assert.IsTrue(coordinator.IsPopupOpen);
+            Assert.AreEqual(HomePopupIds.StarterPack, coordinator.ActivePopupId);
+            Assert.AreEqual(1, starterPopup.ShowCalls);
+            Assert.AreEqual(0, noAdsPopup.ShowCalls);
+            Assert.AreEqual(0, luckyPopup.ShowCalls);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+
+            starterPopup.Dismiss();
+            await UniTask.WaitUntil(() => !coordinator.IsPopupOpen).Timeout(TimeSpan.FromSeconds(1));
+            Assert.IsNull(coordinator.ActivePopupId);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+            CollectionAssert.AreEqual(new[] { HomePopupIds.StarterPack }, opened);
+            CollectionAssert.AreEqual(new[] { HomePopupIds.StarterPack }, closed);
+
+            loginSlot.Button.onClick.Invoke();
+            await UniTask.NextFrame();
+            Assert.IsTrue(coordinator.IsPopupOpen);
+            Assert.AreEqual(HomePopupIds.LoginRewards, coordinator.ActivePopupId);
+            Assert.IsTrue(loginPopup.IsOpen);
+            Assert.IsTrue(loginRoot.activeSelf);
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+            Assert.IsFalse(coordinator.TryOpen(HomePopupIds.NoAds));
+
+            Assert.IsTrue(backHandler.HandleBack());
+            Assert.IsFalse(coordinator.IsPopupOpen);
+            Assert.IsFalse(loginPopup.IsOpen);
+            Assert.IsFalse(loginRoot.activeSelf);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+
+            loginPopup.Show();
+            Assert.AreEqual(1, backHandler.ActivePopupCount);
+            loginPopup.CloseImmediate();
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+        });
+
+        [UnityTest]
+        public IEnumerator HomePopupCoordinator_TabSwitchCancelsQueueAndClosesActivePopup_WithoutDeadlock() => UniTask.ToCoroutine(async () =>
+        {
+            RectTransform canvas = CreateCanvas("CoordinatorTabCanvas");
+            RectTransform panelContainer = CreateChildRect(canvas, "PanelContainer").GetComponent<RectTransform>();
+            panelContainer.sizeDelta = new Vector2(1080f, 1920f);
+
+            GameObject navGo = CreateChildRect(canvas, "NavView");
+            navGo.SetActive(false);
+            MainMenuNavigationView.TabEntry shopEntry = CreateTabEntry(navGo.transform, MainMenuNavigationView.ShopTabId, CreateChildRect(panelContainer, "ShopPanel").GetComponent<RectTransform>());
+            MainMenuNavigationView.TabEntry homeEntry = CreateTabEntry(navGo.transform, MainMenuNavigationView.HomeTabId, CreateChildRect(panelContainer, "HomePanel").GetComponent<RectTransform>());
+            MainMenuNavigationView.TabEntry settingsEntry = CreateTabEntry(navGo.transform, MainMenuNavigationView.SettingsTabId, CreateChildRect(panelContainer, "SettingsPanel").GetComponent<RectTransform>());
+            MainMenuNavigationView navigationView = navGo.AddComponent<MainMenuNavigationView>();
+            SetField(navigationView, "_tabs", new[] { shopEntry, homeEntry, settingsEntry });
+            SetField(navigationView, "_defaultTabId", MainMenuNavigationView.HomeTabId);
+            navGo.SetActive(true);
+
+            GameObject coordinatorGo = CreateChildRect(canvas, "PopupCoordinator");
+            coordinatorGo.SetActive(false);
+            HomePopupCoordinator coordinator = coordinatorGo.AddComponent<HomePopupCoordinator>();
+            SetField(coordinator, "_navigationView", navigationView);
+            coordinatorGo.SetActive(true);
+
+            HomePopupQueue queue = new HomePopupQueue();
+            AndroidBackHandler backHandler = new AndroidBackHandler();
+            coordinator.Bind(queue, backHandler);
+
+            FakeHomePopup starterPopup = new FakeHomePopup(HomePopupIds.StarterPack);
+            FakeHomePopup noAdsPopup = new FakeHomePopup(HomePopupIds.NoAds);
+            Assert.IsTrue(coordinator.RegisterPopup(starterPopup));
+            Assert.IsTrue(coordinator.RegisterPopup(noAdsPopup));
+            Assert.IsTrue(coordinator.EnqueuePopup(HomePopupIds.StarterPack));
+            Assert.IsTrue(coordinator.EnqueuePopup(HomePopupIds.NoAds));
+
+            UniTask firstQueueRun = coordinator.ProcessQueueAsync();
+            await UniTask.NextFrame();
+            Assert.IsTrue(coordinator.IsPopupOpen);
+            Assert.AreEqual(HomePopupIds.StarterPack, coordinator.ActivePopupId);
+            Assert.IsTrue(starterPopup.IsOpen);
+            Assert.IsTrue(queue.IsProcessing);
+            Assert.AreEqual(0, noAdsPopup.ShowCalls);
+
+            Assert.IsTrue(navigationView.SelectTab(MainMenuNavigationView.SettingsTabId, animate: false));
+            Assert.IsFalse(coordinator.IsPopupOpen);
+            Assert.IsFalse(starterPopup.IsOpen);
+            Assert.AreEqual(1, starterPopup.CloseImmediateCalls);
+            Assert.AreEqual(0, backHandler.ActivePopupCount);
+
+            await firstQueueRun.Timeout(TimeSpan.FromSeconds(2));
+            Assert.IsFalse(queue.IsProcessing);
+            Assert.AreEqual(0, noAdsPopup.ShowCalls);
+            Assert.AreEqual(1, queue.PendingCount);
+            Assert.IsFalse(coordinator.TryOpen(HomePopupIds.NoAds));
+
+            await coordinator.ProcessQueueAsync().Timeout(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(0, noAdsPopup.ShowCalls);
+
+            Assert.IsTrue(navigationView.SelectTab(MainMenuNavigationView.HomeTabId, animate: false));
+            UniTask resumedQueueRun = coordinator.ProcessQueueAsync();
+            await UniTask.NextFrame();
+            Assert.IsTrue(coordinator.IsPopupOpen);
+            Assert.AreEqual(HomePopupIds.NoAds, coordinator.ActivePopupId);
+            Assert.IsTrue(noAdsPopup.IsOpen);
+
+            noAdsPopup.Dismiss();
+            await resumedQueueRun.Timeout(TimeSpan.FromSeconds(2));
+            Assert.IsFalse(coordinator.IsPopupOpen);
+            Assert.IsFalse(queue.IsProcessing);
+            Assert.AreEqual(0, queue.PendingCount);
+        });
+
+        [UnityTest]
+        public IEnumerator HomePopupCoordinator_DisabledReentrancyAndDestroyedFakeNull_HandledCleanly() => UniTask.ToCoroutine(async () =>
+        {
+            RectTransform canvas = CreateCanvas("CoordinatorEdgeCanvas");
+            GameObject coordinatorGo = CreateChildRect(canvas, "PopupCoordinator");
+            HomePopupCoordinator coordinator = coordinatorGo.AddComponent<HomePopupCoordinator>();
+            HomePopupQueue queue = new HomePopupQueue();
+            coordinator.Bind(queue);
+
+            FakeHomePopup starterPopup = new FakeHomePopup(HomePopupIds.StarterPack);
+            FakeHomePopup noAdsPopup = new FakeHomePopup(HomePopupIds.NoAds);
+            FakeHomePopup replacementNoAdsPopup = new FakeHomePopup(HomePopupIds.NoAds);
+            Assert.IsTrue(coordinator.RegisterPopup(starterPopup));
+            Assert.IsTrue(coordinator.RegisterPopup(noAdsPopup));
+
+            coordinatorGo.SetActive(false);
+            Assert.IsFalse(coordinator.TryOpen(HomePopupIds.StarterPack));
+            Assert.IsFalse(await coordinator.TryOpenAsync(HomePopupIds.StarterPack));
+            Assert.IsTrue(coordinator.EnqueuePopup(HomePopupIds.StarterPack));
+            await coordinator.ProcessQueueAsync().Timeout(TimeSpan.FromSeconds(1));
+            Assert.AreEqual(0, starterPopup.ShowCalls);
+            Assert.AreEqual(1, queue.PendingCount);
+            queue.Clear();
+
+            coordinatorGo.SetActive(true);
+            Assert.IsTrue(coordinator.TryOpen(HomePopupIds.StarterPack));
+            Assert.AreEqual(HomePopupIds.StarterPack, coordinator.ActivePopupId);
+
+            bool reenteredFromUnregister = false;
+            Action<string> unregisterReentryHandler = null;
+            unregisterReentryHandler = closedId =>
+            {
+                if (closedId == HomePopupIds.StarterPack)
+                {
+                    coordinator.PopupClosed -= unregisterReentryHandler;
+                    reenteredFromUnregister = coordinator.TryOpen(HomePopupIds.NoAds);
+                }
+            };
+            coordinator.PopupClosed += unregisterReentryHandler;
+
+            Assert.IsTrue(coordinator.UnregisterPopup(HomePopupIds.StarterPack));
+            Assert.IsTrue(reenteredFromUnregister);
+            Assert.IsFalse(starterPopup.IsOpen);
+            Assert.IsFalse(coordinator.TryGetPopup(HomePopupIds.StarterPack, out _));
+            Assert.IsTrue(coordinator.IsPopupOpen);
+            Assert.AreEqual(HomePopupIds.NoAds, coordinator.ActivePopupId);
+            Assert.IsTrue(noAdsPopup.IsOpen);
+
+            bool reenteredFromReplace = false;
+            Action<string> replaceReentryHandler = null;
+            replaceReentryHandler = closedId =>
+            {
+                if (closedId == HomePopupIds.NoAds)
+                {
+                    coordinator.PopupClosed -= replaceReentryHandler;
+                    reenteredFromReplace = coordinator.TryOpen(HomePopupIds.NoAds);
+                }
+            };
+            coordinator.PopupClosed += replaceReentryHandler;
+
+            Assert.IsTrue(coordinator.RegisterPopup(replacementNoAdsPopup));
+            Assert.IsTrue(reenteredFromReplace);
+            Assert.IsFalse(noAdsPopup.IsOpen);
+            Assert.IsTrue(replacementNoAdsPopup.IsOpen);
+            Assert.AreEqual(HomePopupIds.NoAds, coordinator.ActivePopupId);
+            coordinator.CloseActiveImmediate();
+            Assert.IsFalse(coordinator.IsPopupOpen);
+
+            GameObject destroyedBeforeRegGo = CreateChildRect(canvas, "DestroyedBeforeReg");
+            FakeUnityHomePopup destroyedBeforeReg = destroyedBeforeRegGo.AddComponent<FakeUnityHomePopup>();
+            destroyedBeforeReg.PopupId = "dead_before_reg";
+            UnityEngine.Object.DestroyImmediate(destroyedBeforeRegGo);
+            Assert.IsFalse(coordinator.RegisterPopup(destroyedBeforeReg));
+
+            GameObject destroyedAfterRegGo = CreateChildRect(canvas, "DestroyedAfterReg");
+            FakeUnityHomePopup destroyedAfterReg = destroyedAfterRegGo.AddComponent<FakeUnityHomePopup>();
+            destroyedAfterReg.PopupId = "dead_after_reg";
+            Assert.IsTrue(coordinator.RegisterPopup(destroyedAfterReg));
+            UnityEngine.Object.DestroyImmediate(destroyedAfterRegGo);
+
+            Assert.IsFalse(coordinator.TryOpen("dead_after_reg"));
+            Assert.IsFalse(await coordinator.TryOpenAsync("dead_after_reg"));
+            Assert.IsFalse(coordinator.EnqueuePopup("dead_after_reg"));
+            Assert.IsFalse(coordinator.IsPopupOpen);
         });
 
         [UnityTest]
@@ -1275,17 +1766,82 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
             return config;
         }
 
-        private static MainMenuNavigationView.TabSlot CreateTabSlot(Transform parent, string name)
+        private static MainMenuNavigationView.TabEntry CreateTabEntry(
+            Transform parent,
+            string id,
+            RectTransform panelRoot,
+            bool visibleByDefault = true)
         {
-            Button button = CreateButton(parent, name);
-            RectTransform iconRect = CreateChildRect(button.transform, name + "_Icon").GetComponent<RectTransform>();
-            GameObject indicator = CreateChildRect(button.transform, name + "_Indicator");
-            return new MainMenuNavigationView.TabSlot
+            Button button = CreateButton(parent, id + "_Tab");
+            RectTransform iconRect = CreateChildRect(button.transform, id + "_Icon").GetComponent<RectTransform>();
+            GameObject indicator = CreateChildRect(button.transform, id + "_Indicator");
+            return new MainMenuNavigationView.TabEntry
             {
+                Id = id,
                 Button = button,
                 Root = button.GetComponent<RectTransform>(),
                 IconRect = iconRect,
-                ActiveIndicator = indicator
+                ActiveIndicator = indicator,
+                PanelRoot = panelRoot,
+                VisibleByDefault = visibleByDefault
+            };
+        }
+
+        private static ScrollRect CreateRailScrollRect(Transform parent, string name, float viewportHeight)
+        {
+            GameObject scrollGo = CreateChildRect(parent, name);
+            RectTransform scrollRectTransform = scrollGo.GetComponent<RectTransform>();
+            scrollRectTransform.sizeDelta = new Vector2(140f, viewportHeight);
+            ScrollRect scrollRect = scrollGo.AddComponent<ScrollRect>();
+            scrollRect.horizontal = false;
+            scrollRect.vertical = false;
+
+            GameObject viewportGo = CreateChildRect(scrollRectTransform, "Viewport");
+            RectTransform viewportRect = viewportGo.GetComponent<RectTransform>();
+            viewportRect.anchorMin = new Vector2(0.5f, 0.5f);
+            viewportRect.anchorMax = new Vector2(0.5f, 0.5f);
+            viewportRect.sizeDelta = new Vector2(140f, viewportHeight);
+
+            GameObject contentGo = CreateChildRect(viewportRect, "Content");
+            RectTransform contentRect = contentGo.GetComponent<RectTransform>();
+            contentRect.anchorMin = new Vector2(0f, 1f);
+            contentRect.anchorMax = new Vector2(1f, 1f);
+            contentRect.pivot = new Vector2(0.5f, 1f);
+            contentRect.sizeDelta = Vector2.zero;
+
+            VerticalLayoutGroup layout = contentGo.AddComponent<VerticalLayoutGroup>();
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+            layout.spacing = 12f;
+
+            ContentSizeFitter fitter = contentGo.AddComponent<ContentSizeFitter>();
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scrollRect.viewport = viewportRect;
+            scrollRect.content = contentRect;
+            return scrollRect;
+        }
+
+        private static HomePopupButtonSlot CreatePopupButtonSlot(
+            Transform parent,
+            string popupId,
+            float preferredHeight = 100f,
+            bool visibleByDefault = true)
+        {
+            Button button = CreateButton(parent, popupId + "_Btn");
+            LayoutElement layoutElement = button.gameObject.AddComponent<LayoutElement>();
+            layoutElement.minHeight = preferredHeight;
+            layoutElement.preferredHeight = preferredHeight;
+            RectTransform badgeRect = CreateChildRect(button.transform, popupId + "_Badge").GetComponent<RectTransform>();
+            badgeRect.gameObject.SetActive(false);
+            return new HomePopupButtonSlot
+            {
+                PopupId = popupId,
+                Button = button,
+                BadgeRoot = badgeRect,
+                VisibleByDefault = visibleByDefault
             };
         }
 
@@ -1575,6 +2131,82 @@ namespace PuzzleKit.UILayout.Tests.PlayMode
                 CanClaimWeekly = true;
                 return true;
             }
+        }
+
+        private sealed class FakeHomePopup : IHomePopup
+        {
+            private UniTaskCompletionSource _dismissTcs;
+            private int _generation;
+
+            public FakeHomePopup(string popupId)
+            {
+                PopupId = popupId;
+            }
+
+            public string PopupId { get; }
+            public bool IsOpen { get; private set; }
+            public int ShowCalls { get; private set; }
+            public int CloseImmediateCalls { get; private set; }
+
+            public async UniTask ShowAsync(CancellationToken ct)
+            {
+                if (IsOpen || ct.IsCancellationRequested)
+                {
+                    return;
+                }
+
+                int generation = ++_generation;
+                ShowCalls++;
+                IsOpen = true;
+                UniTaskCompletionSource dismissTcs = new UniTaskCompletionSource();
+                _dismissTcs = dismissTcs;
+
+                try
+                {
+                    using (ct.Register(static state => ((UniTaskCompletionSource)state).TrySetCanceled(), dismissTcs))
+                    {
+                        await dismissTcs.Task;
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                finally
+                {
+                    if (ReferenceEquals(_dismissTcs, dismissTcs))
+                    {
+                        _dismissTcs = null;
+                    }
+
+                    if (_generation == generation)
+                    {
+                        IsOpen = false;
+                    }
+                }
+            }
+
+            public void Dismiss()
+            {
+                _dismissTcs?.TrySetResult();
+            }
+
+            public void CloseImmediate()
+            {
+                CloseImmediateCalls++;
+                _generation++;
+                IsOpen = false;
+                UniTaskCompletionSource pending = _dismissTcs;
+                _dismissTcs = null;
+                pending?.TrySetCanceled();
+            }
+        }
+
+        private sealed class FakeUnityHomePopup : MonoBehaviour, IHomePopup
+        {
+            public string PopupId { get; set; } = "fake_unity";
+            public bool IsOpen => false;
+            public UniTask ShowAsync(CancellationToken ct) => UniTask.CompletedTask;
+            public void CloseImmediate() { }
         }
     }
 }

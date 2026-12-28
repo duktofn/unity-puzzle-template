@@ -11,11 +11,12 @@ using UnityEngine.UI;
 
 namespace PuzzleKit.UILayout
 {
-    public sealed class DailyWeeklyLoginPopupView : MonoBehaviour
+    public sealed class DailyWeeklyLoginPopupView : MonoBehaviour, IHomePopup
     {
         private const string StreakRecoverySource = "weekly_streak_recovery";
 
         [Header("Popup Shell")]
+        [SerializeField] private string _popupId = HomePopupIds.LoginRewards;
         [SerializeField] private GameObject _popupRoot;
         [SerializeField] private CanvasGroup _backdropCanvasGroup;
         [SerializeField] private RectTransform _cardRect;
@@ -54,13 +55,15 @@ namespace PuzzleKit.UILayout
         private CancellationTokenSource _showCts;
         private bool _isShowingAsync;
         private bool _isClosing;
-        private bool _isDisabling;
         private bool _listenersWired;
         private bool _isDestroyed;
+        private int _showGeneration;
         private bool _hasLastClaimableState;
         private bool _lastClaimableState;
         private long _lastDailyAmount;
         private bool _hasLastDailyAmount;
+
+        internal bool SuppressBackHandler;
 
         public event Action<IReadOnlyList<RewardGrant>> DailyClaimed;
         public event Action<IReadOnlyList<RewardGrant>> WeeklyClaimed;
@@ -68,6 +71,7 @@ namespace PuzzleKit.UILayout
         public event Action<bool> ClaimableStateChanged;
         public event Action Closed;
 
+        public string PopupId => string.IsNullOrEmpty(_popupId) ? HomePopupIds.LoginRewards : _popupId;
         public bool IsOpen { get; private set; }
 
         public bool HasClaimableReward =>
@@ -82,56 +86,14 @@ namespace PuzzleKit.UILayout
 
         private void OnDisable()
         {
-            if (!IsOpen)
-            {
-                return;
-            }
-
-            _isDisabling = true;
-            try
-            {
-                ReleaseBackToken();
-                StopTransitionTweens();
-                SetBackdropBlocksRaycasts(false);
-
-                if (_isShowingAsync)
-                {
-                    CancellationTokenSource showCts = _showCts;
-                    _showCts = null;
-                    showCts?.Cancel();
-                    return;
-                }
-
-                IsOpen = false;
-                if (_popupRoot != null && _popupRoot != gameObject && _popupRoot.activeSelf)
-                {
-                    _popupRoot.SetActive(false);
-                }
-            }
-            finally
-            {
-                _isDisabling = false;
-            }
+            CloseImmediateInternal(allowDeactivateSelf: false);
         }
 
         private void OnDestroy()
         {
             _isDestroyed = true;
             WireListeners(false);
-            ReleaseBackToken();
-            StopTransitionTweens();
-
-            CancellationTokenSource showCts = _showCts;
-            _showCts = null;
-            showCts?.Cancel();
-
-            UniTaskCompletionSource pendingDismiss = _dismissTcs;
-            _dismissTcs = null;
-            pendingDismiss?.TrySetCanceled();
-
-            _isShowingAsync = false;
-            _isClosing = false;
-            IsOpen = false;
+            CloseImmediateInternal(allowDeactivateSelf: false);
         }
 
         public void Bind(IRewardService rewardService, RewardConfig rewardConfig, AndroidBackHandler backHandler = null)
@@ -188,6 +150,7 @@ namespace PuzzleKit.UILayout
                 return;
             }
 
+            _showGeneration++;
             WireListeners(true);
             IsOpen = true;
             _isClosing = false;
@@ -205,6 +168,11 @@ namespace PuzzleKit.UILayout
             UILayoutHelpers.PlayPopupShowOrSnap(_cardRect, _backdropCanvasGroup, _gameFeelPreset);
         }
 
+        public void CloseImmediate()
+        {
+            CloseImmediateInternal(allowDeactivateSelf: true);
+        }
+
         public void Hide()
         {
             if (_isDestroyed || !IsOpen)
@@ -218,12 +186,7 @@ namespace PuzzleKit.UILayout
                 return;
             }
 
-            ReleaseBackToken();
-            StopTransitionTweens();
-            SetBackdropBlocksRaycasts(false);
-            IsOpen = false;
-            SetPopupRootActive(false);
-            Closed?.Invoke();
+            CloseImmediateInternal(allowDeactivateSelf: true);
         }
 
         public async UniTask ShowAsync(CancellationToken ct)
@@ -233,6 +196,7 @@ namespace PuzzleKit.UILayout
                 return;
             }
 
+            int generation = ++_showGeneration;
             WireListeners(true);
             IsOpen = true;
             _isShowingAsync = true;
@@ -254,7 +218,7 @@ namespace PuzzleKit.UILayout
                 SetPopupRootActive(true);
                 Refresh();
 
-                if (!_isClosing && !linkedCt.IsCancellationRequested)
+                if (_showGeneration == generation && !_isClosing && !linkedCt.IsCancellationRequested)
                 {
                     RegisterBackHandler();
                     StopTransitionTweens();
@@ -266,7 +230,7 @@ namespace PuzzleKit.UILayout
                     }
                 }
 
-                if (!_isClosing && !linkedCt.IsCancellationRequested)
+                if (_showGeneration == generation && !_isClosing && !linkedCt.IsCancellationRequested)
                 {
                     using (linkedCt.Register(static state => ((UniTaskCompletionSource)state).TrySetCanceled(), dismissTcs))
                     {
@@ -274,7 +238,7 @@ namespace PuzzleKit.UILayout
                     }
                 }
 
-                if (playedShow && !linkedCt.IsCancellationRequested)
+                if (_showGeneration == generation && playedShow && !linkedCt.IsCancellationRequested)
                 {
                     ReleaseBackToken();
                     StopTransitionTweens();
@@ -291,24 +255,70 @@ namespace PuzzleKit.UILayout
             }
             finally
             {
-                _showCts = null;
-                ReleaseBackToken();
-                _dismissTcs = null;
-                _isShowingAsync = false;
-                _isClosing = false;
-                IsOpen = false;
-
-                if (!_isDestroyed)
+                if (ReferenceEquals(_showCts, showCts))
                 {
-                    StopTransitionTweens();
-                    SetBackdropBlocksRaycasts(false);
-                    if (!_isDisabling || (_popupRoot != null && _popupRoot != gameObject))
-                    {
-                        SetPopupRootActive(false);
-                    }
-
-                    Closed?.Invoke();
+                    _showCts = null;
                 }
+
+                if (ReferenceEquals(_dismissTcs, dismissTcs))
+                {
+                    _dismissTcs = null;
+                }
+
+                if (_showGeneration == generation)
+                {
+                    ReleaseBackToken();
+                    _isShowingAsync = false;
+                    _isClosing = false;
+                    IsOpen = false;
+
+                    if (!_isDestroyed)
+                    {
+                        StopTransitionTweens();
+                        SetBackdropBlocksRaycasts(false);
+                        SetPopupRootActive(false);
+                        Closed?.Invoke();
+                    }
+                }
+            }
+        }
+
+        private void CloseImmediateInternal(bool allowDeactivateSelf)
+        {
+            if (!IsOpen && !_isShowingAsync)
+            {
+                return;
+            }
+
+            _showGeneration++;
+            _isShowingAsync = false;
+            _isClosing = false;
+            IsOpen = false;
+
+            ReleaseBackToken();
+            StopTransitionTweens();
+            SetBackdropBlocksRaycasts(false);
+
+            CancellationTokenSource showCts = _showCts;
+            _showCts = null;
+            if (showCts != null && !showCts.IsCancellationRequested)
+            {
+                showCts.Cancel();
+            }
+
+            UniTaskCompletionSource pendingDismiss = _dismissTcs;
+            _dismissTcs = null;
+            pendingDismiss?.TrySetCanceled();
+
+            if (!_isDestroyed)
+            {
+                GameObject target = _popupRoot != null ? _popupRoot : gameObject;
+                if (allowDeactivateSelf || target != gameObject)
+                {
+                    SetPopupRootActive(false);
+                }
+
+                Closed?.Invoke();
             }
         }
 
@@ -343,7 +353,7 @@ namespace PuzzleKit.UILayout
 
         private void RegisterBackHandler()
         {
-            if (_backHandler != null && _backToken == null)
+            if (!SuppressBackHandler && _backHandler != null && _backToken == null)
             {
                 _backToken = _backHandler.PushPopup(Hide);
             }

@@ -411,25 +411,37 @@ namespace PuzzleKit.UILayout.Editor
             RectTransform homePanel = CreateTabPanel("HomePanel", tabViewport, 0f);
             RectTransform settingsPanel = CreateTabPanel("SettingsPanel", tabViewport, ReferenceWidth);
 
-            BuildHomePanelContents(homePanel, assets);
+            HomeScreenView homeView = BuildHomePanelContents(homePanel, assets);
             BuildSettingsPanelContents(settingsPanel, assets);
 
-            BuildBottomTabBar(contentRoot, assets, out MainMenuNavigationView.TabSlot shopSlot, out MainMenuNavigationView.TabSlot homeSlot, out MainMenuNavigationView.TabSlot settingsSlot);
+            MainMenuNavigationView.TabEntry[] tabs = BuildBottomTabBar(contentRoot, assets, shopPanel, homePanel, settingsPanel);
 
             SerializedObject navSo = new SerializedObject(navView);
-            BindTabSlot(navSo, "_shopTab", shopSlot);
-            BindTabSlot(navSo, "_homeTab", homeSlot);
-            BindTabSlot(navSo, "_settingsTab", settingsSlot);
-            SetObjectRef(navSo, "_shopPanelRoot", shopPanel);
-            SetObjectRef(navSo, "_homePanelRoot", homePanel);
-            SetObjectRef(navSo, "_settingsPanelRoot", settingsPanel);
+            SerializedProperty tabsProp = RequireProperty(navSo, "_tabs");
+            tabsProp.arraySize = tabs.Length;
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                BindTabEntry(tabsProp.GetArrayElementAtIndex(i), tabs[i]);
+            }
+
+            SetString(navSo, "_defaultTabId", MainMenuNavigationView.HomeTabId);
             SetObjectRef(navSo, "_gameFeelPreset", assets.Preset);
             navSo.ApplyModifiedPropertiesWithoutUndo();
 
             CurrencyFlyAnimation coinFlyFx = CreateCurrencyFlyFx("CoinFlyFx", contentRoot, assets.Circle, SunnyGold, coinPillRect);
             CurrencyFlyAnimation gemFlyFx = CreateCurrencyFlyFx("GemFlyFx", contentRoot, assets.Circle, AmethystGem, secondaryPillRect);
 
-            BuildLoginPopup(root.transform, assets, coinFlyFx, gemFlyFx, coinPillRect, secondaryPillRect);
+            DailyWeeklyLoginPopupView loginPopup = BuildLoginPopup(root.transform, assets, coinFlyFx, gemFlyFx, coinPillRect, secondaryPillRect);
+
+            HomePopupCoordinator popupCoordinator = contentRoot.gameObject.AddComponent<HomePopupCoordinator>();
+            SerializedObject coordinatorSo = new SerializedObject(popupCoordinator);
+            SetObjectRef(coordinatorSo, "_homeScreenView", homeView);
+            SetObjectRef(coordinatorSo, "_navigationView", navView);
+            SetString(coordinatorSo, "_homeTabId", MainMenuNavigationView.HomeTabId);
+            SerializedProperty initialPopupsProp = RequireProperty(coordinatorSo, "_initialPopups");
+            initialPopupsProp.arraySize = 1;
+            initialPopupsProp.GetArrayElementAtIndex(0).objectReferenceValue = loginPopup;
+            coordinatorSo.ApplyModifiedPropertiesWithoutUndo();
         }
 
         private static void BuildTopHudBar(
@@ -515,51 +527,139 @@ namespace PuzzleKit.UILayout.Editor
             return panel;
         }
 
-        private static void BuildHomePanelContents(RectTransform homePanel, BuildAssets assets)
+        private static HomeScreenView BuildHomePanelContents(RectTransform homePanel, BuildAssets assets)
         {
             HomeScreenView view = homePanel.gameObject.AddComponent<HomeScreenView>();
 
             RectTransform heroRect = CreateAnchored("HeroArtImage", homePanel, new Vector2(0.5f, 0.58f), new Vector2(0.5f, 0.58f), new Vector2(0.5f, 0.5f), new Vector2(640f, 640f), Vector2.zero);
             AddImage(heroRect, assets.RoundedRect, CreamCard, Image.Type.Sliced, raycastTarget: false);
 
-            RectTransform leftColumn = CreateAnchored("LeftSideColumn", homePanel, new Vector2(0f, 0.72f), new Vector2(0f, 0.72f), new Vector2(0f, 0.5f), new Vector2(176f, 400f), new Vector2(28f, 0f));
-            VerticalLayoutGroup leftLayout = leftColumn.gameObject.AddComponent<VerticalLayoutGroup>();
-            leftLayout.spacing = 24f;
-            leftLayout.childAlignment = TextAnchor.UpperCenter;
-            leftLayout.childControlWidth = false;
-            leftLayout.childControlHeight = false;
+            ScrollRect leftRailScrollRect = CreateHomeSideRail(
+                "LeftSideRail",
+                homePanel,
+                new Vector2(0f, 0f),
+                new Vector2(0f, 1f),
+                new Vector2(22f, 304f),
+                new Vector2(210f, -24f),
+                out RectTransform leftContent);
 
-            Button loginButton = CreateHomeSideButton("LoginPopupButton", "LoginLabelImage", leftColumn, assets, SunnyGold, out RectTransform loginRect);
+            Button loginButton = CreateHomeSideButton("LoginPopupButton", "LoginLabelImage", leftContent, assets, SunnyGold, out RectTransform loginRect);
             RectTransform badgeRect = CreateAnchored("LoginBadge", loginRect, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 0.5f), new Vector2(36f, 36f), new Vector2(-8f, -8f));
             AddImage(badgeRect, assets.Circle, CoralRed, Image.Type.Simple, raycastTarget: false);
             badgeRect.gameObject.SetActive(false);
 
-            Button starterPackButton = CreateHomeSideButton("StarterPackButton", "StarterPackLabelImage", leftColumn, assets, AmethystGem, out _);
+            Button starterPackButton = CreateHomeSideButton("StarterPackButton", "StarterPackLabelImage", leftContent, assets, AmethystGem, out _);
 
-            RectTransform rightColumn = CreateAnchored("RightSideColumn", homePanel, new Vector2(1f, 0.72f), new Vector2(1f, 0.72f), new Vector2(1f, 0.5f), new Vector2(176f, 200f), new Vector2(-28f, 0f));
-            VerticalLayoutGroup rightLayout = rightColumn.gameObject.AddComponent<VerticalLayoutGroup>();
-            rightLayout.spacing = 24f;
-            rightLayout.childAlignment = TextAnchor.UpperCenter;
-            rightLayout.childControlWidth = false;
-            rightLayout.childControlHeight = false;
+            ScrollRect rightRailScrollRect = CreateHomeSideRail(
+                "RightSideRail",
+                homePanel,
+                new Vector2(1f, 0f),
+                new Vector2(1f, 1f),
+                new Vector2(-210f, 304f),
+                new Vector2(-22f, -24f),
+                out RectTransform rightContent);
 
-            Button noAdsButton = CreateHomeSideButton("NoAdsButton", "NoAdsLabelImage", rightColumn, assets, CoralRed, out _);
+            Button noAdsButton = CreateHomeSideButton("NoAdsButton", "NoAdsLabelImage", rightContent, assets, CoralRed, out _);
 
             RectTransform playRect = CreateAnchored("PlayLevelButton", homePanel, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(540f, 168f), new Vector2(0f, 110f));
             Button playButton = CreateButtonWithVisual(playRect, assets.RoundedPill, EmeraldGreen, Image.Type.Sliced);
             RectTransform playTextRect = CreateFullStretch("PlayLevelText", playRect);
             TMP_Text playLevelText = CreateDynamicText(playTextRect, assets.Font, "Level 1", 56f, Color.white, TextAlignmentOptions.Center);
 
+            HomePopupButtonSlot[] popupSlots =
+            {
+                new HomePopupButtonSlot
+                {
+                    PopupId = HomePopupIds.LoginRewards,
+                    Button = loginButton,
+                    BadgeRoot = badgeRect,
+                    VisibleByDefault = true
+                },
+                new HomePopupButtonSlot
+                {
+                    PopupId = HomePopupIds.StarterPack,
+                    Button = starterPackButton,
+                    BadgeRoot = null,
+                    VisibleByDefault = true
+                },
+                new HomePopupButtonSlot
+                {
+                    PopupId = HomePopupIds.NoAds,
+                    Button = noAdsButton,
+                    BadgeRoot = null,
+                    VisibleByDefault = true
+                }
+            };
+
             SerializedObject so = new SerializedObject(view);
-            SetObjectRef(so, "_loginPopupButton", loginButton);
-            SetObjectRef(so, "_loginBadgeRoot", badgeRect);
-            SetObjectRef(so, "_starterPackButton", starterPackButton);
-            SetObjectRef(so, "_noAdsButton", noAdsButton);
+            SerializedProperty popupButtonsProp = RequireProperty(so, "_popupButtons");
+            popupButtonsProp.arraySize = popupSlots.Length;
+            for (int i = 0; i < popupSlots.Length; i++)
+            {
+                BindHomePopupButtonSlot(popupButtonsProp.GetArrayElementAtIndex(i), popupSlots[i]);
+            }
+
+            SetObjectRef(so, "_leftRailScrollRect", leftRailScrollRect);
+            SetObjectRef(so, "_rightRailScrollRect", rightRailScrollRect);
             SetObjectRef(so, "_playButton", playButton);
             SetObjectRef(so, "_playButtonRect", playRect);
             SetObjectRef(so, "_playLevelText", playLevelText);
             SetString(so, "_levelTextFormat", "Level {0}");
             so.ApplyModifiedPropertiesWithoutUndo();
+            return view;
+        }
+
+        private static ScrollRect CreateHomeSideRail(
+            string name,
+            Transform parent,
+            Vector2 anchorMin,
+            Vector2 anchorMax,
+            Vector2 offsetMin,
+            Vector2 offsetMax,
+            out RectTransform contentRect)
+        {
+            RectTransform railRect = CreateRect(name, parent);
+            railRect.anchorMin = anchorMin;
+            railRect.anchorMax = anchorMax;
+            railRect.offsetMin = offsetMin;
+            railRect.offsetMax = offsetMax;
+
+            ScrollRect scrollRect = railRect.gameObject.AddComponent<ScrollRect>();
+            scrollRect.horizontal = false;
+            scrollRect.vertical = false;
+            scrollRect.movementType = ScrollRect.MovementType.Clamped;
+            scrollRect.scrollSensitivity = 25f;
+
+            RectTransform viewportRect = CreateFullStretch("Viewport", railRect);
+            Image viewportHitArea = AddImage(viewportRect, null, Color.clear, Image.Type.Simple, raycastTarget: true);
+            viewportHitArea.canvasRenderer.cullTransparentMesh = true;
+            viewportRect.gameObject.AddComponent<RectMask2D>();
+
+            contentRect = CreateAnchored("Content", viewportRect, new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), Vector2.zero, Vector2.zero);
+            VerticalLayoutGroup layout = contentRect.gameObject.AddComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(0, 0, 14, 14);
+            layout.spacing = 24f;
+            layout.childAlignment = TextAnchor.UpperCenter;
+            layout.childControlWidth = false;
+            layout.childControlHeight = false;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+
+            ContentSizeFitter fitter = contentRect.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            scrollRect.viewport = viewportRect;
+            scrollRect.content = contentRect;
+            return scrollRect;
+        }
+
+        private static void BindHomePopupButtonSlot(SerializedProperty prop, HomePopupButtonSlot slot)
+        {
+            RequireRelativeProperty(prop, "PopupId").stringValue = slot.PopupId;
+            RequireRelativeProperty(prop, "Button").objectReferenceValue = slot.Button;
+            RequireRelativeProperty(prop, "BadgeRoot").objectReferenceValue = slot.BadgeRoot;
+            RequireRelativeProperty(prop, "VisibleByDefault").boolValue = slot.VisibleByDefault;
         }
 
         private static Button CreateHomeSideButton(
@@ -773,12 +873,12 @@ namespace PuzzleKit.UILayout.Editor
             return dropdown;
         }
 
-        private static void BuildBottomTabBar(
+        private static MainMenuNavigationView.TabEntry[] BuildBottomTabBar(
             Transform contentRoot,
             BuildAssets assets,
-            out MainMenuNavigationView.TabSlot shopSlot,
-            out MainMenuNavigationView.TabSlot homeSlot,
-            out MainMenuNavigationView.TabSlot settingsSlot)
+            RectTransform shopPanel,
+            RectTransform homePanel,
+            RectTransform settingsPanel)
         {
             RectTransform barRoot = CreateAnchored("BottomTabBar", contentRoot, new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 196f), Vector2.zero);
             barRoot.gameObject.AddComponent<Canvas>();
@@ -794,16 +894,21 @@ namespace PuzzleKit.UILayout.Editor
             row.childForceExpandWidth = true;
             row.childForceExpandHeight = true;
 
-            shopSlot = CreateBottomTabSlot("ShopTab", "AwningIconImage", barRoot, assets, isDefaultActive: false);
-            homeSlot = CreateBottomTabSlot("HomeTab", "HouseIconImage", barRoot, assets, isDefaultActive: true);
-            settingsSlot = CreateBottomTabSlot("SettingsTab", "GearIconImage", barRoot, assets, isDefaultActive: false);
+            return new[]
+            {
+                CreateBottomTabEntry("ShopTab", "AwningIconImage", barRoot, assets, MainMenuNavigationView.ShopTabId, shopPanel, isDefaultActive: false),
+                CreateBottomTabEntry("HomeTab", "HouseIconImage", barRoot, assets, MainMenuNavigationView.HomeTabId, homePanel, isDefaultActive: true),
+                CreateBottomTabEntry("SettingsTab", "GearIconImage", barRoot, assets, MainMenuNavigationView.SettingsTabId, settingsPanel, isDefaultActive: false)
+            };
         }
 
-        private static MainMenuNavigationView.TabSlot CreateBottomTabSlot(
+        private static MainMenuNavigationView.TabEntry CreateBottomTabEntry(
             string name,
             string iconName,
             Transform parent,
             BuildAssets assets,
+            string tabId,
+            RectTransform panelRoot,
             bool isDefaultActive)
         {
             RectTransform slotRoot = CreateRect(name, parent);
@@ -816,22 +921,27 @@ namespace PuzzleKit.UILayout.Editor
             RectTransform iconRect = CreateAnchored(iconName, slotRoot, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(76f, 76f), Vector2.zero);
             AddImage(iconRect, assets.Circle, Color.white, Image.Type.Simple, raycastTarget: false);
 
-            return new MainMenuNavigationView.TabSlot
+            return new MainMenuNavigationView.TabEntry
             {
+                Id = tabId,
                 Button = button,
                 Root = slotRoot,
                 IconRect = iconRect,
-                ActiveIndicator = indicator.gameObject
+                ActiveIndicator = indicator.gameObject,
+                PanelRoot = panelRoot,
+                VisibleByDefault = true
             };
         }
 
-        private static void BindTabSlot(SerializedObject so, string fieldName, MainMenuNavigationView.TabSlot slot)
+        private static void BindTabEntry(SerializedProperty prop, MainMenuNavigationView.TabEntry entry)
         {
-            SerializedProperty prop = RequireProperty(so, fieldName);
-            RequireRelativeProperty(prop, "Button").objectReferenceValue = slot.Button;
-            RequireRelativeProperty(prop, "Root").objectReferenceValue = slot.Root;
-            RequireRelativeProperty(prop, "IconRect").objectReferenceValue = slot.IconRect;
-            RequireRelativeProperty(prop, "ActiveIndicator").objectReferenceValue = slot.ActiveIndicator;
+            RequireRelativeProperty(prop, "Id").stringValue = entry.Id;
+            RequireRelativeProperty(prop, "Button").objectReferenceValue = entry.Button;
+            RequireRelativeProperty(prop, "Root").objectReferenceValue = entry.Root;
+            RequireRelativeProperty(prop, "IconRect").objectReferenceValue = entry.IconRect;
+            RequireRelativeProperty(prop, "ActiveIndicator").objectReferenceValue = entry.ActiveIndicator;
+            RequireRelativeProperty(prop, "PanelRoot").objectReferenceValue = entry.PanelRoot;
+            RequireRelativeProperty(prop, "VisibleByDefault").boolValue = entry.VisibleByDefault;
         }
 
         private static CurrencyFlyAnimation CreateCurrencyFlyFx(
@@ -852,7 +962,7 @@ namespace PuzzleKit.UILayout.Editor
             return fx;
         }
 
-        private static void BuildLoginPopup(
+        private static DailyWeeklyLoginPopupView BuildLoginPopup(
             Transform rootCanvas,
             BuildAssets assets,
             CurrencyFlyAnimation coinFlyFx,
@@ -957,6 +1067,7 @@ namespace PuzzleKit.UILayout.Editor
             Button closeButton = CreateTopRightCloseButton(shell.CardRect, assets);
 
             SerializedObject so = new SerializedObject(view);
+            SetString(so, "_popupId", HomePopupIds.LoginRewards);
             SetObjectRef(so, "_popupRoot", shell.OverlayRoot);
             SetObjectRef(so, "_backdropCanvasGroup", shell.BackdropCanvasGroup);
             SetObjectRef(so, "_cardRect", shell.CardRect);
@@ -996,6 +1107,7 @@ namespace PuzzleKit.UILayout.Editor
             so.ApplyModifiedPropertiesWithoutUndo();
 
             shell.OverlayRoot.SetActive(false);
+            return view;
         }
 
         private static WeeklyDaySlotView CreateWeeklyDayCard(

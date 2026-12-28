@@ -82,18 +82,21 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             TopHudBarView topHud = _mainMenuPrefab.GetComponentInChildren<TopHudBarView>(includeInactive: true);
             MainMenuNavigationView nav = _mainMenuPrefab.GetComponentInChildren<MainMenuNavigationView>(includeInactive: true);
             HomeScreenView home = _mainMenuPrefab.GetComponentInChildren<HomeScreenView>(includeInactive: true);
+            HomePopupCoordinator coordinator = _mainMenuPrefab.GetComponentInChildren<HomePopupCoordinator>(includeInactive: true);
             SettingsTabView settings = _mainMenuPrefab.GetComponentInChildren<SettingsTabView>(includeInactive: true);
             DailyWeeklyLoginPopupView login = _mainMenuPrefab.GetComponentInChildren<DailyWeeklyLoginPopupView>(includeInactive: true);
 
             Assert.That(topHud, Is.Not.Null);
             Assert.That(nav, Is.Not.Null);
             Assert.That(home, Is.Not.Null);
+            Assert.That(coordinator, Is.Not.Null);
             Assert.That(settings, Is.Not.Null);
             Assert.That(login, Is.Not.Null);
 
             AssertObjectRefsNotNull(topHud, "_profileButton", "_coinPillRect", "_coinText", "_addCoinButton", "_secondaryPillRect", "_secondaryText", "_addSecondaryButton");
-            AssertObjectRefsNotNull(nav, "_shopPanelRoot", "_homePanelRoot", "_settingsPanelRoot");
-            AssertObjectRefsNotNull(home, "_loginPopupButton", "_loginBadgeRoot", "_starterPackButton", "_noAdsButton", "_playButton", "_playButtonRect", "_playLevelText");
+            Assert.That(nav.TabCount, Is.EqualTo(3));
+            AssertObjectRefsNotNull(home, "_leftRailScrollRect", "_rightRailScrollRect", "_playButton", "_playButtonRect", "_playLevelText");
+            AssertObjectRefsNotNull(coordinator, "_homeScreenView", "_navigationView");
             AssertObjectRefsNotNull(settings, "_soundToggleButton", "_soundToggleIcon", "_soundSlider", "_musicToggleButton", "_musicToggleIcon", "_musicSlider", "_hapticsToggleButton", "_hapticsToggleIcon", "_toggleOnSprite", "_toggleOffSprite", "_languageDropdown", "_privacyButton");
             AssertObjectRefsNotNull(login, "_popupRoot", "_backdropCanvasGroup", "_cardRect", "_closeButton", "_backdropCloseButton", "_dailySectionRoot", "_dailyRewardIcon", "_dailyAmountText", "_dailyClaimButton", "_dailyClaimedMark", "_weeklySectionRoot", "_weeklyClaimButton", "_streakRecoveryButton", "_coinSprite", "_gemSprite", "_coinFlyFx", "_gemFlyFx", "_coinFlyTarget", "_gemFlyTarget");
 
@@ -176,24 +179,42 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             MainMenuNavigationView nav = _mainMenuPrefab.GetComponentInChildren<MainMenuNavigationView>(includeInactive: true);
             SerializedObject navSo = new SerializedObject(nav);
 
-            AssertTabSlotWired(navSo, "_shopTab");
-            AssertTabSlotWired(navSo, "_homeTab");
-            AssertTabSlotWired(navSo, "_settingsTab");
+            Assert.That(navSo.FindProperty("_defaultTabId").stringValue, Is.EqualTo(MainMenuNavigationView.HomeTabId));
 
-            RectTransform shopPanel = GetObjectRef<RectTransform>(nav, "_shopPanelRoot");
-            RectTransform homePanel = GetObjectRef<RectTransform>(nav, "_homePanelRoot");
-            RectTransform settingsPanel = GetObjectRef<RectTransform>(nav, "_settingsPanelRoot");
+            SerializedProperty tabsProp = navSo.FindProperty("_tabs");
+            Assert.That(tabsProp, Is.Not.Null);
+            Assert.That(tabsProp.arraySize, Is.EqualTo(3));
+
+            SerializedProperty shopTab = tabsProp.GetArrayElementAtIndex(0);
+            SerializedProperty homeTab = tabsProp.GetArrayElementAtIndex(1);
+            SerializedProperty settingsTab = tabsProp.GetArrayElementAtIndex(2);
+
+            RectTransform shopPanel = AssertTabEntryWired(shopTab, MainMenuNavigationView.ShopTabId, expectedActiveIndicator: false);
+            RectTransform homePanel = AssertTabEntryWired(homeTab, MainMenuNavigationView.HomeTabId, expectedActiveIndicator: true);
+            RectTransform settingsPanel = AssertTabEntryWired(settingsTab, MainMenuNavigationView.SettingsTabId, expectedActiveIndicator: false);
 
             Assert.That(shopPanel.childCount, Is.EqualTo(0), "ShopPanel must remain an empty placeholder container.");
-            Assert.That(homePanel.GetComponent<HomeScreenView>(), Is.Not.Null);
+
+            HomeScreenView home = homePanel.GetComponent<HomeScreenView>();
+            Assert.That(home, Is.Not.Null);
             Assert.That(settingsPanel.GetComponent<SettingsTabView>(), Is.Not.Null);
 
-            GameObject homeIndicator = navSo.FindProperty("_homeTab").FindPropertyRelative("ActiveIndicator").objectReferenceValue as GameObject;
-            GameObject shopIndicator = navSo.FindProperty("_shopTab").FindPropertyRelative("ActiveIndicator").objectReferenceValue as GameObject;
-            GameObject settingsIndicator = navSo.FindProperty("_settingsTab").FindPropertyRelative("ActiveIndicator").objectReferenceValue as GameObject;
-            Assert.That(homeIndicator.activeSelf, Is.True);
-            Assert.That(shopIndicator.activeSelf, Is.False);
-            Assert.That(settingsIndicator.activeSelf, Is.False);
+            SerializedObject homeSo = new SerializedObject(home);
+            SerializedProperty popupButtonsProp = homeSo.FindProperty("_popupButtons");
+            Assert.That(popupButtonsProp, Is.Not.Null);
+            Assert.That(popupButtonsProp.arraySize, Is.EqualTo(3));
+
+            Button loginButton = AssertPopupButtonSlotWired(popupButtonsProp.GetArrayElementAtIndex(0), HomePopupIds.LoginRewards, expectBadge: true);
+            Button starterPackButton = AssertPopupButtonSlotWired(popupButtonsProp.GetArrayElementAtIndex(1), HomePopupIds.StarterPack, expectBadge: false);
+            Button noAdsButton = AssertPopupButtonSlotWired(popupButtonsProp.GetArrayElementAtIndex(2), HomePopupIds.NoAds, expectBadge: false);
+
+            ScrollRect leftRail = GetObjectRef<ScrollRect>(home, "_leftRailScrollRect");
+            ScrollRect rightRail = GetObjectRef<ScrollRect>(home, "_rightRailScrollRect");
+            AssertSideRailWired(leftRail);
+            AssertSideRailWired(rightRail);
+            Assert.That(loginButton.transform.IsChildOf(leftRail.content), Is.True);
+            Assert.That(starterPackButton.transform.IsChildOf(leftRail.content), Is.True);
+            Assert.That(noAdsButton.transform.IsChildOf(rightRail.content), Is.True);
 
             SettingsTabView settings = settingsPanel.GetComponent<SettingsTabView>();
             TMP_Dropdown dropdown = GetObjectRef<TMP_Dropdown>(settings, "_languageDropdown");
@@ -213,6 +234,17 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             DailyWeeklyLoginPopupView login = _mainMenuPrefab.GetComponentInChildren<DailyWeeklyLoginPopupView>(includeInactive: true);
             Assert.That(login.gameObject.activeSelf, Is.False);
             Assert.That(login.GetComponent<Canvas>(), Is.Not.Null);
+            Assert.That(login.PopupId, Is.EqualTo(HomePopupIds.LoginRewards));
+
+            HomePopupCoordinator coordinator = _mainMenuPrefab.GetComponentInChildren<HomePopupCoordinator>(includeInactive: true);
+            Assert.That(coordinator, Is.Not.Null);
+            SerializedObject coordinatorSo = new SerializedObject(coordinator);
+            Assert.That(coordinatorSo.FindProperty("_homeScreenView").objectReferenceValue, Is.EqualTo(home));
+            Assert.That(coordinatorSo.FindProperty("_navigationView").objectReferenceValue, Is.EqualTo(nav));
+            Assert.That(coordinatorSo.FindProperty("_homeTabId").stringValue, Is.EqualTo(MainMenuNavigationView.HomeTabId));
+            SerializedProperty initialPopupsProp = coordinatorSo.FindProperty("_initialPopups");
+            Assert.That(initialPopupsProp.arraySize, Is.EqualTo(1));
+            Assert.That(initialPopupsProp.GetArrayElementAtIndex(0).objectReferenceValue, Is.EqualTo(login));
 
             GameObject loginPopupRoot = GetObjectRef<GameObject>(login, "_popupRoot");
             Component coinFlyFx = GetObjectRef<Component>(login, "_coinFlyFx");
@@ -225,6 +257,7 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             Assert.That(loginClose.transform.GetSiblingIndex(), Is.EqualTo(loginCard.childCount - 1));
 
             SerializedObject loginSo = new SerializedObject(login);
+            Assert.That(loginSo.FindProperty("_popupId").stringValue, Is.EqualTo(HomePopupIds.LoginRewards));
             SerializedProperty slotsProp = loginSo.FindProperty("_weeklyDaySlots");
             Assert.That(slotsProp.arraySize, Is.EqualTo(7));
             for (int i = 0; i < 7; i++)
@@ -241,6 +274,65 @@ namespace PuzzleKit.UILayout.Tests.EditMode
                 Transform cardBg = slotRoot.Find("CardBackground");
                 Assert.That(cardBg, Is.Not.Null);
                 Assert.That(highlight.transform.GetSiblingIndex(), Is.LessThan(cardBg.GetSiblingIndex()));
+            }
+        }
+
+        [Test]
+        public void MainMenuLayout_SideRailsStayWithinSafeBoundsWhenOverflowing()
+        {
+            GameObject instance = UnityObject.Instantiate(_mainMenuPrefab);
+            try
+            {
+                RectTransform rootRect = ConfigureTestCanvas(instance);
+
+                HomeScreenView home = instance.GetComponentInChildren<HomeScreenView>(includeInactive: true);
+                TopHudBarView topHud = instance.GetComponentInChildren<TopHudBarView>(includeInactive: true);
+                ScrollRect leftRail = GetObjectRef<ScrollRect>(home, "_leftRailScrollRect");
+                ScrollRect rightRail = GetObjectRef<ScrollRect>(home, "_rightRailScrollRect");
+                RectTransform playRect = GetObjectRef<RectTransform>(home, "_playButtonRect");
+                RectTransform topHudRect = (RectTransform)topHud.transform;
+
+                SerializedObject homeSo = new SerializedObject(home);
+                RectTransform loginBadgeRect = homeSo.FindProperty("_popupButtons").GetArrayElementAtIndex(0).FindPropertyRelative("BadgeRoot").objectReferenceValue as RectTransform;
+                Assert.That(loginBadgeRect, Is.Not.Null);
+                loginBadgeRect.gameObject.SetActive(true);
+                loginBadgeRect.localScale = Vector3.one * 1.15f;
+
+                CloneRailChildren(leftRail.content, count: 8);
+                CloneRailChildren(rightRail.content, count: 9);
+
+                Canvas.ForceUpdateCanvases();
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rootRect);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(leftRail.content);
+                LayoutRebuilder.ForceRebuildLayoutImmediate(rightRail.content);
+                home.RefreshRailScrolling();
+                leftRail.verticalNormalizedPosition = 1f;
+                Canvas.ForceUpdateCanvases();
+
+                Rect leftViewportRect = GetWorldRect(leftRail.viewport);
+                Rect rightViewportRect = GetWorldRect(rightRail.viewport);
+                Rect playWorldRect = GetWorldRect(playRect);
+                Rect topHudWorldRect = GetWorldRect(topHudRect);
+                Rect badgeWorldRect = GetWorldRect(loginBadgeRect);
+
+                Assert.That(leftViewportRect.height, Is.GreaterThan(0f));
+                Assert.That(rightViewportRect.height, Is.GreaterThan(0f));
+                Assert.That(leftRail.content.rect.height, Is.GreaterThan(leftRail.viewport.rect.height));
+                Assert.That(leftRail.vertical, Is.True);
+                Assert.That(rightRail.content.rect.height, Is.GreaterThan(rightRail.viewport.rect.height));
+                Assert.That(rightRail.vertical, Is.True);
+                Assert.That(leftViewportRect.Overlaps(playWorldRect), Is.False, "LeftSideRail viewport must not overlap PlayLevelButton.");
+                Assert.That(rightViewportRect.Overlaps(playWorldRect), Is.False, "RightSideRail viewport must not overlap PlayLevelButton.");
+                Assert.That(leftViewportRect.Overlaps(topHudWorldRect), Is.False, "LeftSideRail viewport must not overlap TopHudCanvas.");
+                Assert.That(rightViewportRect.Overlaps(topHudWorldRect), Is.False, "RightSideRail viewport must not overlap TopHudCanvas.");
+                Assert.That(badgeWorldRect.xMin, Is.GreaterThanOrEqualTo(leftViewportRect.xMin), "Pulsing LoginBadge must not clip on left edge.");
+                Assert.That(badgeWorldRect.xMax, Is.LessThanOrEqualTo(leftViewportRect.xMax), "Pulsing LoginBadge must not clip on right edge.");
+                Assert.That(badgeWorldRect.yMin, Is.GreaterThanOrEqualTo(leftViewportRect.yMin), "Pulsing LoginBadge must not clip on bottom edge.");
+                Assert.That(badgeWorldRect.yMax, Is.LessThanOrEqualTo(leftViewportRect.yMax), "Pulsing LoginBadge must not clip on top edge.");
+            }
+            finally
+            {
+                UnityObject.DestroyImmediate(instance);
             }
         }
 
@@ -291,14 +383,7 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             GameObject instance = UnityObject.Instantiate(_gameplayHudPrefab);
             try
             {
-                Canvas canvas = instance.GetComponent<Canvas>();
-                CanvasScaler scaler = instance.GetComponent<CanvasScaler>();
-                scaler.enabled = false;
-                canvas.renderMode = RenderMode.WorldSpace;
-                RectTransform rootRect = (RectTransform)instance.transform;
-                rootRect.position = Vector3.zero;
-                rootRect.localScale = Vector3.one;
-                rootRect.sizeDelta = new Vector2(1080f, 2340f);
+                ConfigureTestCanvas(instance);
                 Canvas.ForceUpdateCanvases();
 
                 Rect boardCenterArea = new Rect(-540f, -800f, 1080f, 1600f);
@@ -433,14 +518,91 @@ namespace PuzzleKit.UILayout.Tests.EditMode
             Assert.That(widthFitter.MaxWidth, Is.EqualTo(1120f));
         }
 
-        private static void AssertTabSlotWired(SerializedObject navSo, string fieldName)
+        private static RectTransform AssertTabEntryWired(SerializedProperty prop, string expectedId, bool expectedActiveIndicator)
         {
-            SerializedProperty prop = navSo.FindProperty(fieldName);
-            Assert.That(prop, Is.Not.Null, fieldName);
-            Assert.That(prop.FindPropertyRelative("Button").objectReferenceValue, Is.Not.Null, fieldName + ".Button");
-            Assert.That(prop.FindPropertyRelative("Root").objectReferenceValue, Is.Not.Null, fieldName + ".Root");
-            Assert.That(prop.FindPropertyRelative("IconRect").objectReferenceValue, Is.Not.Null, fieldName + ".IconRect");
-            Assert.That(prop.FindPropertyRelative("ActiveIndicator").objectReferenceValue, Is.Not.Null, fieldName + ".ActiveIndicator");
+            Assert.That(prop, Is.Not.Null, expectedId);
+            Assert.That(prop.FindPropertyRelative("Id").stringValue, Is.EqualTo(expectedId));
+            Assert.That(prop.FindPropertyRelative("Button").objectReferenceValue, Is.Not.Null, expectedId + ".Button");
+            Assert.That(prop.FindPropertyRelative("Root").objectReferenceValue, Is.Not.Null, expectedId + ".Root");
+            Assert.That(prop.FindPropertyRelative("IconRect").objectReferenceValue, Is.Not.Null, expectedId + ".IconRect");
+            GameObject indicator = prop.FindPropertyRelative("ActiveIndicator").objectReferenceValue as GameObject;
+            Assert.That(indicator, Is.Not.Null, expectedId + ".ActiveIndicator");
+            Assert.That(indicator.activeSelf, Is.EqualTo(expectedActiveIndicator), expectedId + ".ActiveIndicator.activeSelf");
+            RectTransform panelRoot = prop.FindPropertyRelative("PanelRoot").objectReferenceValue as RectTransform;
+            Assert.That(panelRoot, Is.Not.Null, expectedId + ".PanelRoot");
+            Assert.That(prop.FindPropertyRelative("VisibleByDefault").boolValue, Is.True, expectedId + ".VisibleByDefault");
+            return panelRoot;
+        }
+
+        private static Button AssertPopupButtonSlotWired(SerializedProperty prop, string expectedPopupId, bool expectBadge)
+        {
+            Assert.That(prop, Is.Not.Null, expectedPopupId);
+            Assert.That(prop.FindPropertyRelative("PopupId").stringValue, Is.EqualTo(expectedPopupId));
+            Button button = prop.FindPropertyRelative("Button").objectReferenceValue as Button;
+            Assert.That(button, Is.Not.Null, expectedPopupId + ".Button");
+            UnityObject badgeRef = prop.FindPropertyRelative("BadgeRoot").objectReferenceValue;
+            Assert.That(badgeRef, expectBadge ? Is.Not.Null : Is.Null, expectedPopupId + ".BadgeRoot");
+            Assert.That(prop.FindPropertyRelative("VisibleByDefault").boolValue, Is.True, expectedPopupId + ".VisibleByDefault");
+            return button;
+        }
+
+        private static void AssertSideRailWired(ScrollRect scrollRect)
+        {
+            Assert.That(scrollRect, Is.Not.Null);
+            Assert.That(scrollRect.horizontal, Is.False);
+            Assert.That(scrollRect.vertical, Is.False);
+            Assert.That(scrollRect.movementType, Is.EqualTo(ScrollRect.MovementType.Clamped));
+            Assert.That(scrollRect.scrollSensitivity, Is.EqualTo(25f));
+            Assert.That(scrollRect.viewport, Is.Not.Null);
+            Assert.That(scrollRect.viewport.GetComponent<RectMask2D>(), Is.Not.Null);
+            Graphic viewportGraphic = scrollRect.viewport.GetComponent<Graphic>();
+            Assert.That(viewportGraphic, Is.Not.Null);
+            Assert.That(viewportGraphic.raycastTarget, Is.True);
+            Assert.That(viewportGraphic.canvasRenderer.cullTransparentMesh, Is.True);
+            Assert.That(scrollRect.content, Is.Not.Null);
+            VerticalLayoutGroup layout = scrollRect.content.GetComponent<VerticalLayoutGroup>();
+            Assert.That(layout, Is.Not.Null);
+            Assert.That(layout.padding.top, Is.EqualTo(14));
+            Assert.That(layout.padding.bottom, Is.EqualTo(14));
+            Assert.That(layout.spacing, Is.EqualTo(24f));
+            Assert.That(layout.childAlignment, Is.EqualTo(TextAnchor.UpperCenter));
+            Assert.That(layout.childControlWidth, Is.False);
+            Assert.That(layout.childControlHeight, Is.False);
+            Assert.That(layout.childForceExpandWidth, Is.False);
+            Assert.That(layout.childForceExpandHeight, Is.False);
+            ContentSizeFitter fitter = scrollRect.content.GetComponent<ContentSizeFitter>();
+            Assert.That(fitter, Is.Not.Null);
+            Assert.That(fitter.horizontalFit, Is.EqualTo(ContentSizeFitter.FitMode.Unconstrained));
+            Assert.That(fitter.verticalFit, Is.EqualTo(ContentSizeFitter.FitMode.PreferredSize));
+        }
+
+        private static RectTransform ConfigureTestCanvas(GameObject instance)
+        {
+            Canvas canvas = instance.GetComponent<Canvas>();
+            CanvasScaler scaler = instance.GetComponent<CanvasScaler>();
+            scaler.enabled = false;
+            canvas.renderMode = RenderMode.WorldSpace;
+            RectTransform rootRect = (RectTransform)instance.transform;
+            rootRect.position = Vector3.zero;
+            rootRect.localScale = Vector3.one;
+            rootRect.sizeDelta = new Vector2(1080f, 2340f);
+            return rootRect;
+        }
+
+        private static void CloneRailChildren(RectTransform content, int count)
+        {
+            GameObject template = content.GetChild(0).gameObject;
+            for (int i = 0; i < count; i++)
+            {
+                UnityObject.Instantiate(template, content, worldPositionStays: false);
+            }
+        }
+
+        private static Rect GetWorldRect(RectTransform rectTransform)
+        {
+            Vector3[] corners = new Vector3[4];
+            rectTransform.GetWorldCorners(corners);
+            return Rect.MinMaxRect(corners[0].x, corners[0].y, corners[2].x, corners[2].y);
         }
 
         private static void AssertTierVisualWired(SerializedObject introSo, string fieldName, bool requireRibbon)
